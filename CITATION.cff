@@ -14,7 +14,7 @@ identifiers:
     value: 10.5281/zenodo.24957644
     description: "Archived copy of version 1.0.0"
 url: "https://gabrielsintern.netlify.app/"
-repository-code: "https://github.com/RyanGautreaux/akashieksrecords"
+repository-code: "https://github.com/RyanGautreaux/gabriels-intern"
 abstract: "Answers questions about 22 religious and esoteric traditions from a built-in library of 74 public-domain books from Project Gutenberg. A Groq-hosted language model writes each answer from retrieved passages only; the software then removes unverified quotations, references and links, and shows the source passages."
 keywords:
   - sacred texts
