@@ -1,6 +1,6 @@
 {
   "name": "gabriels-intern",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Gabriel's Intern: asks questions of a library of public-domain sacred texts and shows the passage behind every answer",
   "license": "MIT",
   "engines": { "node": ">=18" },

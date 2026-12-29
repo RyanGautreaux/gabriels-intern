@@ -4,7 +4,7 @@
 
 Ask a question about a religious or esoteric tradition. Gabriel's Intern answers from a built-in library of public-domain sacred texts and shows the passage behind every claim. If the library has no passage that fits, it says so and cites nothing.
 
-The library holds 43,091 passages from 74 books in 22 traditions.
+The library holds 60,443 passages from 82 books in 23 traditions.
 
 ## How it works
 
@@ -17,9 +17,20 @@ The library holds 43,091 passages from 74 books in 22 traditions.
 
 ## Limits
 
+The Catholic sources are old. The current *Catechism of the Catholic Church* and recent papal documents are under copyright, so they are not here. The app says so and points to vatican.va.
+
 The check catches invented quotations, references and links. It cannot catch every wrong paraphrase, so open the passage before you rely on an answer. The translations are old (most from the 1800s and early 1900s) and reflect the scholarship of their time.
 
 The Bahá'í Faith appears in the menu but has no texts, because the English translations are still under copyright. The app says this and points to bahai.org/library. For some traditions (such as Shinto, Jainism, Gnosticism and the African, Pacific and Native American traditions) much of the shelf is commentary or collected stories by outside scholars. The app labels commentary as commentary.
+
+## What changed in version 2.1
+
+- **New Catholic shelf:** Aquinas (*Summa Theologica*, Parts I and II-II), Augustine (*The City of God*, *The Confessions*) and the Baltimore Catechism. Aquinas opens each article with objections he goes on to reject. Those are left out, so they cannot be quoted as his view.
+- **Josephus** joins the Jewish shelf, as an ancient historian.
+- **Modern questions:** questions about artificial intelligence, animals or the environment are pointed at the closest things these books describe, using a short reading list in `src/oracle.js`. The answer must say that the books do not name the modern idea.
+- **Numbers are checked:** an age, date or count that is not in the passages is removed.
+- **A second, smaller model** compares each claim with the passage it cites and removes what the passage does not state.
+- **Source labels:** church teaching, ancient history and commentary are each marked as not scripture.
 
 ## What changed in version 2
 
@@ -51,6 +62,7 @@ Replace the files in the repository with these and commit. Netlify rebuilds the 
 
 ## The library
 
+- **Catholic teaching:** [Summa Theologica, Part I](https://www.gutenberg.org/ebooks/17611) and [Part II-II](https://www.gutenberg.org/ebooks/18755) (Thomas Aquinas); [The City of God, Volume I](https://www.gutenberg.org/ebooks/45304) and [Volume II](https://www.gutenberg.org/ebooks/45305) (Augustine, trans. Marcus Dods); [The Confessions](https://www.gutenberg.org/ebooks/3296) (Augustine, trans. E. B. Pusey); [Baltimore Catechism No. 3](https://www.gutenberg.org/ebooks/14553); [An Explanation of the Baltimore Catechism](https://www.gutenberg.org/ebooks/14554) (Thomas L. Kinkead)
 - **African traditions:** [Folk Stories from Southern Nigeria](https://www.gutenberg.org/ebooks/34655) (Elphinstone Dayrell); [West African Folk-Tales](https://www.gutenberg.org/ebooks/66923) (W. H. Barker and Cecilia Sinclair); [Bantu Beliefs and Magic](https://www.gutenberg.org/ebooks/67426) (C. W. Hobley); [Some Zulu Customs and Folk-lore](https://www.gutenberg.org/ebooks/46501) (L. H. Samuelson)
 - **Alchemy and Hermeticism:** [The Kybalion](https://www.gutenberg.org/ebooks/14209) (Three Initiates); [Alchemy: Ancient and Modern](https://www.gutenberg.org/ebooks/43240) (H. Stanley Redgrove); [Lives of Alchemystical Philosophers](https://www.gutenberg.org/ebooks/68687) (A. E. Waite)
 - **Ancient Egypt:** [The Egyptian Book of the Dead](https://www.gutenberg.org/ebooks/69566) (trans. P. Le Page Renouf); [Legends of the Gods](https://www.gutenberg.org/ebooks/9411) (trans. E. A. Wallis Budge); [The Book of the Dead](https://www.gutenberg.org/ebooks/7145) (E. A. Wallis Budge); [Egyptian Ideas of the Future Life](https://www.gutenberg.org/ebooks/11277) (E. A. Wallis Budge)
@@ -64,7 +76,7 @@ Replace the files in the repository with these and commit. Netlify rebuilds the 
 - **Hinduism:** [The Upanishads](https://www.gutenberg.org/ebooks/3283) (trans. Swami Paramananda); [The Song Celestial (Bhagavad Gita)](https://www.gutenberg.org/ebooks/2388) (trans. Edwin Arnold); [The Yoga Sutras of Patanjali](https://www.gutenberg.org/ebooks/2526) (trans. Charles Johnston); [The Mahabharata, Vana Parva, Part 2](https://www.gutenberg.org/ebooks/12333) (trans. Kisari Mohan Ganguli); [Vedic Hymns, in Sacred Books of the East](https://www.gutenberg.org/ebooks/12894) (trans. F. Max Müller)
 - **Islam and the Koran:** [The Koran](https://www.gutenberg.org/ebooks/2800) (trans. J. M. Rodwell); [The Mesnevi of Rumi, Book 1](https://www.gutenberg.org/ebooks/61724) (trans. James W. Redhouse); [Religious and Moral Teachings of Al-Ghazzali](https://www.gutenberg.org/ebooks/73140) (trans. Syed Nawab Ali)
 - **Jainism:** [On the Indian Sect of the Jainas](https://www.gutenberg.org/ebooks/11897) (Georg Bühler)
-- **Judaism and Kabbalah:** [Pirke Avot: Sayings of the Fathers](https://www.gutenberg.org/ebooks/8547) (trans. Joseph I. Gorfinkle); [Hebraic Literature: Talmud, Midrashim and Kabbala](https://www.gutenberg.org/ebooks/14368) (ed. Maurice H. Harris); [The Legends of the Jews, Volume 1](https://www.gutenberg.org/ebooks/1493) (Louis Ginzberg); [The Kabbalah](https://www.gutenberg.org/ebooks/69243) (Christian D. Ginsburg)
+- **Judaism and Kabbalah:** [Pirke Avot: Sayings of the Fathers](https://www.gutenberg.org/ebooks/8547) (trans. Joseph I. Gorfinkle); [Hebraic Literature: Talmud, Midrashim and Kabbala](https://www.gutenberg.org/ebooks/14368) (ed. Maurice H. Harris); [The Legends of the Jews, Volume 1](https://www.gutenberg.org/ebooks/1493) (Louis Ginzberg); [The Kabbalah](https://www.gutenberg.org/ebooks/69243) (Christian D. Ginsburg); [Antiquities of the Jews](https://www.gutenberg.org/ebooks/2848) (Flavius Josephus, trans. William Whiston)
 - **Native American traditions:** [Myths of the Cherokee](https://www.gutenberg.org/ebooks/45634) (James Mooney); [Navaho Legends](https://www.gutenberg.org/ebooks/60165) (trans. Washington Matthews); [The Iroquois Book of Rites](https://www.gutenberg.org/ebooks/8567) (ed. Horatio Hale); [Myths and Legends of the Sioux](https://www.gutenberg.org/ebooks/341) (Marie L. McLaughlin); [Outlines of Zuñi Creation Myths](https://www.gutenberg.org/ebooks/48342) (Frank Hamilton Cushing)
 - **Norse and Icelandic myth:** [The Poetic Edda](https://www.gutenberg.org/ebooks/73533) (trans. Henry Adams Bellows); [The Younger Edda](https://www.gutenberg.org/ebooks/18947) (trans. Rasmus B. Anderson)
 - **Pacific traditions:** [Legends of Ma-ui](https://www.gutenberg.org/ebooks/32601) (W. D. Westervelt); [Unwritten Literature of Hawaii](https://www.gutenberg.org/ebooks/20299) (trans. Nathaniel B. Emerson); [Legends of Gods and Ghosts](https://www.gutenberg.org/ebooks/39195) (W. D. Westervelt); [Te Tohunga: Legends of the Maoris](https://www.gutenberg.org/ebooks/54610) (W. Dittmer)
@@ -80,6 +92,6 @@ The code is under the MIT license. See `LICENSE`. The books are in the public do
 
 ## Citation
 
-Gautreaux, R. J. (2026). *Gabriel's Intern: A question-answering archive of the world's sacred texts* (Version 2.0.0) [Computer software]. https://github.com/RyanGautreaux/gabriels-intern
+Gautreaux, R. J. (2026). *Gabriel's Intern: A question-answering archive of the world's sacred texts* (Version 2.1.0) [Computer software]. https://github.com/RyanGautreaux/gabriels-intern
 
 Version 1.0.0 is archived at https://doi.org/10.5281/zenodo.24957644.

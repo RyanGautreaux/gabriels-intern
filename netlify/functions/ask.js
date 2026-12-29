@@ -2,7 +2,7 @@
 const { answerQuestion } = require("../../src/oracle.js");
 
 const TRADITIONS = {
-  bible: "The Bible", quran: "Islam and the Koran", hinduism: "Hinduism", buddhism: "Buddhism", taoism: "Taoism", egyptian: "Ancient Egypt",
+  bible: "The Bible", catholic: "Catholic teaching", quran: "Islam and the Koran", hinduism: "Hinduism", buddhism: "Buddhism", taoism: "Taoism", egyptian: "Ancient Egypt",
   gnostic: "Gnosticism", kabbalah: "Judaism and Kabbalah", zoroastrian: "Zoroastrianism", norse: "Norse and Icelandic myth", greek: "Greece and Rome",
   celtic: "Celtic myth", masonic: "Freemasonry and Rosicrucianism", alchemy: "Alchemy and Hermeticism", native: "Native American traditions",
   african: "African traditions", pacific: "Pacific traditions", shinto: "Shinto", jain: "Jainism", sikh: "Sikhism and Kabir", confucian: "Confucianism",
@@ -27,13 +27,15 @@ exports.handler = async (event) => {
   if (!process.env.GROQ_API_KEY) return reply(500, { error: "GROQ_API_KEY is not set in Netlify." });
 
   const ids = tradition === "all" ? Object.keys(TRADITIONS) : [tradition];
-  const where = tradition === "all" ? "any of the shelves" : `the ${TRADITIONS[tradition].replace(/^The /, "")} shelf`;
+  const where = tradition === "all" ? "every shelf" : `the ${TRADITIONS[tradition].replace(/^The /, "")} shelf`;
   try {
-    return reply(200, await answerQuestion({
+    const out = await answerQuestion({
       question, ids, history: Array.isArray(body.history) ? body.history : [], voice: VOICE,
       focus: tradition === "all" ? "All traditions. When comparing them, keep clear which text says what." : TRADITIONS[tradition],
       notFound: `I looked through ${where} and found no passage that answers this, so I have nothing to cite. Try naming a book, a figure or an event, or choose a different tradition.`,
-    }));
+    });
+    if (out.sources.some((s) => s.tradition === "catholic")) out.answer += "\n\nThese Catholic sources are old: Augustine, Aquinas and an American catechism of the 1880s. The current Catechism and recent papal documents are under copyright, so read those at vatican.va.";
+    return reply(200, out);
   } catch (err) {
     console.error(err);
     return reply(err.status === 429 ? 429 : 500, { error: err.status === 429 ? "Too many seekers at once. Wait a minute and ask again." : "The archive trembles. Try again." });

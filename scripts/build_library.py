@@ -6,6 +6,7 @@ do not allow scraping, and it now blocks apps, so the texts ship with the app in
 They are public-domain translations from Project Gutenberg.
 
 Run it only when you want to add or change books:   python scripts/build_library.py
+To rebuild only some shelves, name them:            python scripts/build_library.py catholic kabbalah
 Books are saved in scripts/_downloads so they are only downloaded once.
 """
 import json, os, re, time, urllib.request
@@ -14,8 +15,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RAW, OUT = os.path.join(HERE, "_downloads"), os.path.join(HERE, "..", "library")
 
 # tradition id -> list of (Gutenberg number, short title, translator/author, kind)
-# kind: "text" = the scripture or myth itself, "study" = a scholar writing about it
+# kind: "text" = the scripture or myth itself, "study" = a scholar writing about it,
+#       "theology" = a tradition's own teachers and catechisms, "history" = an ancient historian
 B = {
+ "catholic": [(17611,"Summa Theologica, Part I","Thomas Aquinas, trans. English Dominicans","theology"),(18755,"Summa Theologica, Part II-II","Thomas Aquinas, trans. English Dominicans","theology"),(45304,"The City of God, Volume I","Augustine, trans. Marcus Dods","theology"),(45305,"The City of God, Volume II","Augustine, trans. Marcus Dods","theology"),(3296,"The Confessions","Augustine, trans. E. B. Pusey","theology"),(14553,"Baltimore Catechism No. 3","Third Council of Baltimore","theology"),(14554,"An Explanation of the Baltimore Catechism","Thomas L. Kinkead","theology")],
  "bible": [(10,"The Bible, King James Version","","text"),(124,"The Apocrypha, King James Version","","text"),(77935,"The Book of Enoch","trans. R. H. Charles","text")],
  "quran": [(2800,"The Koran","trans. J. M. Rodwell","text"),(61724,"The Mesnevi of Rumi, Book 1","trans. James W. Redhouse","text"),(73140,"Religious and Moral Teachings of Al-Ghazzali","trans. Syed Nawab Ali","text")],
  "hinduism": [(3283,"The Upanishads","trans. Swami Paramananda","text"),(2388,"The Song Celestial (Bhagavad Gita)","trans. Edwin Arnold","text"),(2526,"The Yoga Sutras of Patanjali","trans. Charles Johnston","text"),(12333,"The Mahabharata, Vana Parva, Part 2","trans. Kisari Mohan Ganguli","text"),(12894,"Vedic Hymns, in Sacred Books of the East","trans. F. Max Müller","text")],
@@ -23,7 +26,7 @@ B = {
  "taoism": [(216,"The Tao Teh King","trans. James Legge","text"),(59709,"Chuang Tzu","trans. Herbert A. Giles","text")],
  "egyptian": [(69566,"The Egyptian Book of the Dead","trans. P. Le Page Renouf","text"),(9411,"Legends of the Gods","trans. E. A. Wallis Budge","text"),(7145,"The Book of the Dead","E. A. Wallis Budge","study"),(11277,"Egyptian Ideas of the Future Life","E. A. Wallis Budge","study")],
  "gnostic": [(76266,"Pistis Sophia","trans. G. Horner","text"),(35735,"The Gnostic Crucifixion","G. R. S. Mead","study")],
- "kabbalah": [(8547,"Pirke Avot: Sayings of the Fathers","trans. Joseph I. Gorfinkle","text"),(14368,"Hebraic Literature: Talmud, Midrashim and Kabbala","ed. Maurice H. Harris","text"),(1493,"The Legends of the Jews, Volume 1","Louis Ginzberg","text"),(69243,"The Kabbalah","Christian D. Ginsburg","study")],
+ "kabbalah": [(8547,"Pirke Avot: Sayings of the Fathers","trans. Joseph I. Gorfinkle","text"),(14368,"Hebraic Literature: Talmud, Midrashim and Kabbala","ed. Maurice H. Harris","text"),(1493,"The Legends of the Jews, Volume 1","Louis Ginzberg","text"),(69243,"The Kabbalah","Christian D. Ginsburg","study"),(2848,"Antiquities of the Jews","Flavius Josephus, trans. William Whiston","history")],
  "zoroastrian": [(12894,"The Zend-Avesta, in Sacred Books of the East","trans. James Darmesteter","text")],
  "norse": [(73533,"The Poetic Edda","trans. Henry Adams Bellows","text"),(18947,"The Younger Edda","trans. Rasmus B. Anderson","text")],
  "greek": [(348,"Hesiod, the Homeric Hymns and Homerica","trans. Hugh G. Evelyn-White","text"),(2199,"The Iliad","trans. Samuel Butler","text"),(1727,"The Odyssey","trans. Samuel Butler","text"),(1658,"Plato, Phaedo","trans. Benjamin Jowett","text"),(1572,"Plato, Timaeus","trans. Benjamin Jowett","text"),(21765,"Ovid, Metamorphoses I-VII","trans. Henry T. Riley","text"),(26073,"Ovid, Metamorphoses VIII-XV","trans. Henry T. Riley","text")],
@@ -150,9 +153,70 @@ def general(t, title=""):
         if sum(map(len, buf)) > 800: flush()
     flush(); return out
 
+def pieces(section, text, size=1000):
+    """Cuts a long section at sentence ends."""
+    out, buf = [], ""
+    for x in re.findall(r".{1,900}(?:[.!?;:][\"”’)]*\s|$)|.{1,900}(?:\s|$)", tidy(text)):
+        if buf and len(buf) + len(x) > size: out.append([section, buf.strip()]); buf = ""
+        buf += x
+    if len(buf.strip()) > 60: out.append([section, buf.strip()])
+    return out
+
+def summa(t):
+    """Aquinas opens each article with objections he goes on to REJECT. They are left out, so they can never be quoted as his view."""
+    out = []; heads = list(re.finditer(r"^[A-Z]+ ARTICLE +\[\*?(I(?:I-II)?),? Q[.,] ?(\d+),? (?:Art[.,]|A\.) ?(\d+)\]?\s*\n+(.+?)\n\s*\n", t, re.M | re.S))
+    for m, nx in zip(heads, heads[1:] + [None]):
+        body = re.split(r"\n_{10,}|\nQUESTION \d+", t[m.end():nx.start() if nx else len(t)])[0]
+        body = re.sub(r"\[\*[^\]]*\]", "", body)
+        where = f"{m[1]}, Question {m[2]}, Article {m[3]}: {tidy(m[4]).rstrip('?')}?"
+        a = re.search(r"_?I answer that,?_?", body); c = re.search(r"_?On the contrary,?_?", body)
+        if not a: continue
+        rep = re.search(r"\n\s*Reply (?:to )?Obj", body[a.start():]); end = a.start() + rep.start() if rep else len(body)
+        out += pieces(where + " · His answer", body[a.start():end])
+        if rep: out += pieces(where + " · His replies", body[end:])
+        if c and c.start() < a.start(): out += pieces(where + " · Authority he cites", body[c.start():a.start()])
+    return out, len(heads)
+
+def catechism(t):
+    qs = re.findall(r"^Q\. (\d+)\. (.+?)\n\s*A\. (.+?)(?=\n\s*\n)", t, re.M | re.S); assert len(qs) > 1200, len(qs)
+    return [[f"Question {n}", tidy(q) + " " + tidy(a)] for n, q, a in qs]
+
+ORD = "FIRST SECOND THIRD FOURTH FIFTH SIXTH SEVENTH EIGHTH NINTH TENTH ELEVENTH TWELFTH THIRTEENTH FOURTEENTH FIFTEENTH SIXTEENTH SEVENTEENTH EIGHTEENTH NINETEENTH TWENTIETH TWENTY-FIRST TWENTY-SECOND".split()
+def in_order(rows, name):
+    """Every chapter must follow the one before it, or the citations would be wrong."""
+    prev = (0, 0)
+    for b, c in rows:
+        assert (b, c) == (prev[0], prev[1] + 1) or (c == 1 and b == prev[0] + 1) or prev == (0, 0), f"{name}: {b}.{c} follows {prev}"
+        prev = (b, c)
+
+def city(t):
+    """Books are headed 'BOOK FOURTH.' and chapters '2. _Of that death which can affect..._'"""
+    out, book, seen = [], 0, []; marks = list(re.finditer(r"^ *BOOK ([A-Z-]+)\.(?:\[\d+\])?[ \t]*$|^ *(\d+)\. _(.+?)_", t, re.M | re.S))
+    marks = [m for m in marks if not m[1] or m[1] in ORD]
+    for m, nx in zip(marks, marks[1:] + [None]):
+        if m[1]: book = ORD.index(m[1]) + 1; continue
+        seen.append((book, int(m[2])))
+        body = re.split(r"\n *(?:FOOTNOTES|INDEX)", t[m.end():nx.start() if nx else len(t)])[0]
+        out += pieces(f"Book {book}, Chapter {m[2]}: {tidy(m[3])}", body)
+    in_order(seen, "City of God"); return out
+
+def josephus(t):
+    out, book, seen = [], 0, []; t = t[[m.start() for m in re.finditer(r"^BOOK I\. ", t, re.M)][-1]:]
+    marks = list(re.finditer(r"^(BOOK) ([IVXLC]+)\. |^CHAPTER (\d+)\b[.,]? ?(.*?)\n\s*\n", t, re.M | re.S))
+    for m, nx in zip(marks, marks[1:] + [None]):
+        if m[1]:
+            if book == roman(m[2]): seen = [q for q in seen if q[0] != book]; out = [q for q in out if not q[0].startswith(f"Book {book}, ")]    # Book 8 prints its contents list twice
+            book = roman(m[2]); continue
+        seen.append((book, int(m[3])))
+        out += pieces(f"Book {book}, Chapter {m[3]}" + (f": {tidy(m[4])}" if tidy(m[4]) else ""), t[m.end():nx.start() if nx else len(t)])
+    in_order(seen, "Antiquities"); return out
+
 def main():
+    import sys
+    only = sys.argv[1:]
     os.makedirs(OUT, exist_ok=True); total = 0
     for trad, books in B.items():
+        if only and trad not in only: continue
         lib = {"tradition": trad, "books": [], "passages": []}
         for n, title, by, kind in books:
             t = fetch(n)
@@ -163,7 +227,12 @@ def main():
             if n == 10: ps, k = bible(t, [x.replace("_", " ") for x in BIBLE]); assert k == 66, k
             elif n == 124: ps = apocrypha(t)
             elif n == 216: ps, k = tao(t); assert k == 81, k
+            elif n in (17611, 18755): ps, k = summa(t); assert k > 570, k
+            elif n in (45304, 45305): ps = city(t)
+            elif n == 14553: ps = catechism(t)
+            elif n == 2848: ps = josephus(t)
             else: ps = general(t, title)
+            if trad == "catholic": ps = [q for q in ps if not re.match(r"An Explanation of|The Confessions of Saint|Approbation|Preface|Nihil", q[0])]      # title pages
             i = len(lib["books"]); lib["books"].append({"id": n, "title": title, "by": by, "kind": kind, "url": f"https://www.gutenberg.org/ebooks/{n}"})
             lib["passages"] += [[i, s, x] for s, x in ps]; print(f"{trad:12} {n:6} {len(ps):5} passages  {title}")
         with open(os.path.join(OUT, trad + ".json"), "w", encoding="utf-8") as f: json.dump(lib, f, ensure_ascii=False, separators=(",", ":"))

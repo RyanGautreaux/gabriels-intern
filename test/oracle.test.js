@@ -1,6 +1,6 @@
 // Run with:  node --test
 const test = require("node:test"), assert = require("node:assert");
-const { check, gather, lookup, load, answerQuestion, finish } = require("../src/oracle.js");
+const { check, gather, lookup, load, answerQuestion, finish, widen, numbersIn, secondReader, MODERN } = require("../src/oracle.js");
 const none = { terms: [], refs: [] };
 
 test("the library is complete", () => {
@@ -62,7 +62,7 @@ test("a good answer comes back with its real source", async () => {
 });
 test("a bad quote gets one chance to be corrected", async () => {
   const calls = fake(PLAN, "He says “never ever pray on Tuesdays at all” [1].", "He says to pray in secret [1].");
-  assert.match((await ask("How should I pray?")).answer, /in secret/); assert.equal(calls.length, 3); assert.match(JSON.stringify(calls[2]), /never ever pray/);
+  assert.match((await ask("How should I pray?")).answer, /in secret/); assert.equal(calls.length, 4); assert.match(JSON.stringify(calls[2]), /never ever pray/);      // plan, answer, correction, second reader
 });
 test("if nothing survives the check, readers get the passages themselves", async () => {
   fake(PLAN, "“This is a quote I completely made up” [1].", "“This is another quote I made up” [1].");
@@ -77,4 +77,38 @@ test("a sentence that only points at a link goes away with it", () => {
   const p = bible();
   const { text } = check("Jesus says to pray in private [1]. See https://www.sacred-texts.com/bib/kjv/mat006.htm for more.\n> Our Father which art in heaven [1] https://example.com/x", p);
   assert.match(text, /private \[1\]\./); assert.doesNotMatch(text, /\bSee\b|http|example|\u0001/);
+});
+
+// Real questions a reader asked version 2.0 on Dec 29, 2026.
+const ALL = require("node:fs").readdirSync(require("node:path").join(__dirname, "..", "library")).map((f) => f.replace(".json", ""));
+const find = (q) => { const w = widen(q, ALL, { terms: [], refs: [], traditions: [] }); return gather(w.traditions.length ? w.traditions.slice(0, 6) : ALL, q, w); };
+test("Catholics on non-human life: Aquinas is found, and his objections are never passed off as his view", () => {
+  const p = find("how do catholics view non human life");
+  assert.ok(p.some((x) => x.tradition === "catholic"), "no Catholic source");
+  for (const x of load("catholic").passages) if (/^Summa/.test(x.book.title)) assert.doesNotMatch(x.text, /^Objection \d/);
+});
+test("AI: the made man of the Talmud and the other artificial beings are found", () => {
+  const p = find("how do the religions treat concepts that would be arguably akin to AI"), t = p.map((x) => x.text).join(" ");
+  assert.ok(p.length >= 4); assert.match(t, /created a man/); assert.ok(new Set(p.map((x) => x.tradition)).size >= 3);
+});
+test("every passage on the reading list is really in the library", () => {
+  for (const [, , , list] of MODERN) for (const [id, words] of list) assert.ok(load(id).passages.some((p) => p.text.includes(words)), `${id}: ${words}`);
+});
+test("a question about a real person brings in the ancient historian", () => {
+  const w = widen("was noah a real person", ALL, { terms: ["Noah", "flood"], refs: [], traditions: ["bible", "kabbalah"] });
+  assert.ok(gather(w.traditions, "was noah a real person", w).some((p) => p.book.title === "Antiquities of the Jews"));
+});
+test("numbers written as words are read correctly", () => {
+  assert.ok(numbersIn("seven hundred eighty and two years").has(782)); assert.ok(numbersIn("nine hundred and fifty years").has(950));
+  assert.ok(numbersIn("an hundred eighty and two").has(182)); assert.ok(numbersIn("threescore and ten").has(70)); assert.ok(numbersIn("lived 950 years").has(950));
+});
+test("Noah: an age that is not in the cited passages is removed, one that is stays", () => {
+  const p = lookup(["Genesis 5:26-32", "Genesis 7:1-6"], [load("bible")]);
+  const { text } = check("Noah lives 950 years [1]. He was six hundred years old when the flood came [2].", p);
+  assert.doesNotMatch(text, /950/); assert.match(text, /six hundred/);
+});
+test("the second reader removes a claim its passage does not state, and never blocks an answer", async () => {
+  const p = lookup(["Genesis 7:1-6"], [load("bible")]), a = "God gives instructions for building the ark [1]. Noah was six hundred years old [1].";
+  fake('{"unsupported":[1]}'); assert.equal(await secondReader(a, p, 2000), "Noah was six hundred years old [1].");
+  fake(new Error("busy")); assert.equal(await secondReader(a, p, 2000), a);
 });

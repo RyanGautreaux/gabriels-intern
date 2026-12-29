@@ -6,8 +6,8 @@ authors:
   - family-names: Gautreaux
     given-names: Ryan J.
     orcid: "https://orcid.org/0000-0002-2804-4668"
-version: 2.0.0
-date-released: 2026-12-28
+version: 2.1.0
+date-released: 2026-12-29
 license: MIT
 identifiers:
   - type: doi
@@ -15,7 +15,7 @@ identifiers:
     description: "Archived copy of version 1.0.0"
 url: "https://gabrielsintern.netlify.app/"
 repository-code: "https://github.com/RyanGautreaux/gabriels-intern"
-abstract: "Answers questions about 22 religious and esoteric traditions from a built-in library of 74 public-domain books from Project Gutenberg. A Groq-hosted language model writes each answer from retrieved passages only; the software then removes unverified quotations, references and links, and shows the source passages."
+abstract: "Answers questions about 23 religious and esoteric traditions from a built-in library of 82 public-domain books from Project Gutenberg. A Groq-hosted language model writes each answer from retrieved passages only; the software then removes unverified quotations, references and links, and shows the source passages."
 keywords:
   - sacred texts
   - religious studies
