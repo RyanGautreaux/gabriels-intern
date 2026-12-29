@@ -1,0 +1,80 @@
+// Run with:  node --test
+const test = require("node:test"), assert = require("node:assert");
+const { check, gather, lookup, load, answerQuestion, finish } = require("../src/oracle.js");
+const none = { terms: [], refs: [] };
+
+test("the library is complete", () => {
+  const kjv = load("bible").passages.filter((p) => p.book.id === 10);
+  assert.equal(kjv.reduce((n, p) => n + p.text.match(/(^| )\d+:\d+ /g).length, 0), 31102);
+  assert.equal(new Set(load("taoism").passages.filter((p) => p.book.id === 216).map((p) => p.section)).size, 81);
+});
+test("named places are found", () => {
+  assert.match(lookup(["Matthew 6:9-13"], [load("bible")])[0].text, /Our Father which art in heaven/);
+  assert.match(lookup(["Psalm 23"], [load("bible")])[0].text, /The LORD is my shepherd/i);
+  assert.match(lookup(["Chapter 37"], [load("taoism")])[0].text, /The Tao in its regular course does nothing/);
+  assert.match(lookup(["Sura 17"], [load("quran")])[0].text, /carried his servant by night/);
+});
+test("off-topic questions find nothing", () => {
+  assert.equal(gather(["bible"], "What is the best pizza topping in Chicago?", none).length, 0);
+  assert.equal(gather(["taoism"], "How do I fix a carburetor?", none).length, 0);
+});
+
+// These are real sentences the old site published on Dec 28, 2026.
+const bible = () => gather(["bible"], "How does the New Testament say to pray?", { terms: ["pray"], refs: ["Matthew 6:9-13", "Romans 12:12"] });
+test("invented links, Greek words and modern misquotes are removed", () => {
+  const p = bible();
+  const bad = `Jesus gives a model prayer: “Our Father which art in heaven, Hallowed be thy name” [1]. The verb *faithful* (Greek *eisthētoi*) implies continual prayer [1]. Paul adds “be joyful in hope, patient in affliction, faithful in prayer” [1].
+
+### For further reading
+- **Matthew 6:9-13** - https://www.sacred-texts.com/bib/matt/matt06.htm#9`;
+  const { text, problems } = check(bad, p);
+  assert.match(text, /Hallowed be thy name/); assert.doesNotMatch(text, /eisth|joyful in hope|http|sacred-texts|further reading/i); assert.equal(problems.length, 2);
+});
+test("the made-up Tao Te Ching line is removed", () => {
+  const p = gather(["taoism"], "wu wei", { terms: ["does nothing"], refs: ["Chapter 37", "Chapter 73"] });
+  const { text } = check(`The sage acts without forcing: "The Tao in its regular course does nothing" [1]. Chapter 73 says "When the people are hungry, I feed them; when they are in distress, I sacrifice myself" [2]. See 民之饑兮，吾以食之.`, p);
+  assert.match(text, /regular course does nothing/); assert.doesNotMatch(text, /hungry|民/);
+});
+test("verse and chapter numbers must be among the passages", () => {
+  const p = bible();
+  assert.match(check("Matthew 6:9 gives the prayer [1].", p).text, /6:9/);
+  assert.equal(check("Philippians 9:99 says so [1].", p).text, "");
+  assert.equal(check("Chapter 412 says so [1].", p).text, "");
+});
+test("citations to passages that do not exist are dropped, and sources are only what was used", () => {
+  const p = bible(), r = finish(check("One claim [2]. Another claim [99]. A third [2].", p).text, p);
+  assert.equal(r.sources.length, 1); assert.equal(r.sources[0].n, 1); assert.match(r.sources[0].url, /^https:\/\/www\.gutenberg\.org\/ebooks\/\d+$/); assert.doesNotMatch(r.answer, /99/);
+});
+
+// The AI is played by a stand-in here, so the tests need no key.
+const fake = (...replies) => { const calls = []; global.fetch = async (_, o) => { calls.push(JSON.parse(o.body)); const r = replies.shift(); if (r instanceof Error) throw r; return { ok: true, json: async () => ({ choices: [{ message: { content: r } }] }) }; }; return calls; };
+const ask = (question, ids = ["bible"], history = []) => answerQuestion({ question, ids, history, focus: "test", voice: "You are a test.", notFound: "NOTHING FOUND" });
+const PLAN = '{"terms":["pray"],"refs":["Matthew 6:9-13"],"traditions":[]}';
+
+test("no match: the AI is never asked to answer, and no source is shown", async () => {
+  const calls = fake('{"terms":[],"refs":[]}');
+  assert.deepEqual(await ask("What is the best pizza topping in Chicago?"), { answer: "NOTHING FOUND", sources: [], found: false }); assert.equal(calls.length, 1);
+});
+test("the AI saying it cannot answer also shows no source", async () => { fake(PLAN, "NOT_FOUND"); assert.deepEqual((await ask("How should I pray?")).sources, []); });
+test("a good answer comes back with its real source", async () => {
+  fake(PLAN, "Jesus says “Our Father which art in heaven” [1].");
+  const r = await ask("How should I pray?"); assert.equal(r.sources[0].section, "Matthew 6:6-12"); assert.match(r.answer, /\[1\]/);
+});
+test("a bad quote gets one chance to be corrected", async () => {
+  const calls = fake(PLAN, "He says “never ever pray on Tuesdays at all” [1].", "He says to pray in secret [1].");
+  assert.match((await ask("How should I pray?")).answer, /in secret/); assert.equal(calls.length, 3); assert.match(JSON.stringify(calls[2]), /never ever pray/);
+});
+test("if nothing survives the check, readers get the passages themselves", async () => {
+  fake(PLAN, "“This is a quote I completely made up” [1].", "“This is another quote I made up” [1].");
+  const r = await ask("How should I pray?"); assert.match(r.answer, /read it yourself/); assert.ok(r.sources.length);
+});
+test("search still works if the planning step fails", async () => { fake(new Error("down"), "Pray in secret [1]."); assert.ok((await ask("How should Christians pray in secret?")).sources.length); });
+test("the current question is not sent twice", async () => {
+  const calls = fake(PLAN, "Pray [1]."); await ask("How should I pray?", ["bible"], [{ role: "user", content: "How should I pray?" }]);
+  assert.equal(calls[1].messages.filter((m) => m.content === "How should I pray?").length, 1);
+});
+test("a sentence that only points at a link goes away with it", () => {
+  const p = bible();
+  const { text } = check("Jesus says to pray in private [1]. See https://www.sacred-texts.com/bib/kjv/mat006.htm for more.\n> Our Father which art in heaven [1] https://example.com/x", p);
+  assert.match(text, /private \[1\]\./); assert.doesNotMatch(text, /\bSee\b|http|example|\u0001/);
+});

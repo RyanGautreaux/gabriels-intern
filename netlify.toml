@@ -4,6 +4,7 @@
 
 [functions]
   node_bundler = "esbuild"
+  included_files = ["library/*.json"]
 
 [[redirects]]
   from = "/api/*"

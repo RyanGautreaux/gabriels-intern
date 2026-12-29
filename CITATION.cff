@@ -6,16 +6,19 @@ authors:
   - family-names: Gautreaux
     given-names: Ryan J.
     orcid: "https://orcid.org/0000-0002-2804-4668"
-version: 1.0.0
-date-released: 2026-12-07
+version: 2.0.0
+date-released: 2026-12-28
 license: MIT
-doi: 10.5281/zenodo.24957644
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24957644
+    description: "Archived copy of version 1.0.0"
 url: "https://gabrielsintern.netlify.app/"
 repository-code: "https://github.com/RyanGautreaux/akashieksrecords"
-abstract: "Answers questions about 24 religious and esoteric traditions by retrieving passages from sacred-texts.com and passing them to a Groq-hosted language model, which replies with citations to the source pages."
+abstract: "Answers questions about 22 religious and esoteric traditions from a built-in library of 74 public-domain books from Project Gutenberg. A Groq-hosted language model writes each answer from retrieved passages only; the software then removes unverified quotations, references and links, and shows the source passages."
 keywords:
-  - religious studies
   - sacred texts
+  - religious studies
   - digital humanities
   - question answering
   - retrieval-augmented generation

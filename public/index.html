@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Gabriel's Intern — The Sacred Archive</title>
+  <title>Gabriel's Intern: The Sacred Archive</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Noto+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
@@ -185,6 +185,24 @@
       padding: 2px 0; transition: color 0.2s;
     }
     .source-link:hover { color: var(--gold); }
+    .source { font-family: 'Noto Sans', sans-serif; font-size: 12.5px; line-height: 1.55; color: #a89c78; padding: 4px 0; }
+    .source summary { cursor: pointer; }
+    .source summary:hover { color: var(--gold); }
+    .source .num { color: var(--gold); margin-right: 4px; }
+    .source .tag { color: #a08a5a; font-style: italic; }
+    .source blockquote {
+      margin: 8px 0 6px; padding: 10px 14px; border-left: 2px solid rgba(212,175,55,0.35);
+      font-family: 'Cormorant Garamond', serif; font-size: 16px; line-height: 1.6; color: #cfc6b2;
+      background: rgba(212,175,55,0.04); max-height: 320px; overflow-y: auto;
+    }
+    .cite { color: var(--gold); font-size: 0.72em; vertical-align: super; line-height: 0; text-decoration: none; padding: 0 1px; }
+    .cite:hover, .cite:focus { text-decoration: underline; }
+    .msg-body.bot { white-space: normal; }
+    .msg-body.bot p { margin: 0 0 12px; }
+    .msg-body.bot h4 { margin: 16px 0 6px; font-family: 'Cinzel', serif; font-size: 14px; letter-spacing: 1px; font-weight: 500; color: var(--gold); }
+    .msg-body.bot ul, .msg-body.bot ol { margin: 0 0 12px 20px; }
+    .msg-body.bot blockquote { margin: 0 0 12px; padding-left: 14px; border-left: 2px solid rgba(212,175,55,0.35); font-style: italic; }
+    .msg-body.bot strong { font-weight: 600; color: #f0e8d6; }
 
     /* ── Typing indicator ── */
     .typing { display: flex; gap: 6px; padding: 12px 0; align-items: center; }
@@ -302,7 +320,7 @@
   <div class="chat" id="chat">
     <div id="welcome">
       <p class="welcome">
-        "Every hymn, every sutra, every tablet, every revelation — <br />
+        "Every hymn, every sutra, every tablet, every revelation: <br />
         I have read them all. Ask, and I will show you where it is written."
       </p>
       <div class="samples" id="samples"></div>
@@ -315,7 +333,7 @@
       <input type="text" id="input" placeholder="Ask about the sacred texts..." onkeydown="if(event.key==='Enter')send()" />
       <button id="send-btn" onclick="send()" disabled>SEEK</button>
     </div>
-    <p class="input-footer">Searching sacred-texts.com — the world's largest archive of religious & esoteric texts</p>
+    <p class="input-footer">Answers come only from a built-in library of public-domain translations. No passage, no citation.</p>
   </div>
 
 </div>
@@ -352,7 +370,7 @@ const TRADITIONS = [
 const SAMPLES = [
   { q:"What do the Upanishads say about the nature of the Self?",                    t:"hinduism" },
   { q:"How does the Egyptian Book of the Dead describe the weighing of the heart?",   t:"egyptian" },
-  { q:"What is the Tao Te Ching's teaching on wu wei — action through non-action?",  t:"taoism" },
+  { q:"What is the Tao Te Ching's teaching on wu wei, action through non-action?",  t:"taoism" },
   { q:"What do the Eddas reveal about the fate of the gods at Ragnarök?",             t:"norse" },
   { q:"What does the Zohar say about the Ein Sof and the emanation of the Sefirot?", t:"kabbalah" },
   { q:"Compare the flood narratives in Genesis, Gilgamesh, and Hindu scripture.",     t:"all" },
@@ -363,7 +381,7 @@ const SAMPLES = [
   { q:"What does Morals and Dogma say about the meaning of the Master Mason degree?", t:"masonic" },
   { q:"What does the Quran say about the Night Journey of the Prophet?",              t:"quran" },
   { q:"What does the Kojiki say about the creation of the Japanese islands?",         t:"shinto" },
-  { q:"What do the Analects record about the concept of ren — benevolence?",          t:"confucian" },
+  { q:"What do the Analects record about the concept of ren, or benevolence?",          t:"confucian" },
   { q:"How does the Epic of Gilgamesh describe the quest for immortality?",           t:"sumerian" },
   { q:"What do the Mabinogion tales reveal about the Otherworld?",                    t:"celtic" },
 ];
@@ -464,15 +482,20 @@ function render() {
   // Clear existing messages
   chat.querySelectorAll('.msg, .typing-wrap').forEach(el => el.remove());
 
-  messages.forEach(m => {
+  messages.forEach((m, mi) => {
     const div = document.createElement("div");
     div.className = "msg";
 
     let sourcesHtml = "";
+    // Every source here is a passage the app really read. Open one to see the exact words.
     if (m.sources && m.sources.length > 0) {
       sourcesHtml = `<div class="sources">
-        <div class="sources-label">Sacred Sources</div>
-        ${m.sources.map(s => `<a class="source-link" href="${s.url}" target="_blank" rel="noopener">📜 ${s.title}</a>`).join("")}
+        <div class="sources-label">Where it is written</div>
+        ${m.sources.map(s => `<details class="source" id="src-${mi}-${s.n}">
+          <summary><span class="num">[${s.n}]</span>${escapeHtml(s.title)}${s.section ? ", " + escapeHtml(s.section) : ""}${s.by ? ` (${escapeHtml(s.by)})` : ""}${s.commentary ? ' <span class="tag">commentary, not scripture</span>' : ""}</summary>
+          <blockquote>${escapeHtml(s.text)}</blockquote>
+          <a class="source-link" href="${escapeHtml(s.url)}" target="_blank" rel="noopener">Read the whole book at Project Gutenberg</a>
+        </details>`).join("")}
       </div>`;
     }
 
@@ -480,7 +503,7 @@ function render() {
       <div class="avatar ${m.role==='user'?'user':'bot'}">${m.role==='user'?'◇':'✦'}</div>
       <div style="flex:1;min-width:0">
         <div class="msg-label ${m.role==='user'?'user':'bot'}">${m.role==='user'?'SEEKER':"GABRIEL'S INTERN"}</div>
-        <div class="msg-body ${m.role==='user'?'user':'bot'}">${escapeHtml(m.content)}</div>
+        <div class="msg-body ${m.role==='user'?'user':'bot'}">${m.role==='user' ? escapeHtml(m.content) : formatAnswer(m.content, mi)}</div>
         ${sourcesHtml}
       </div>`;
     chat.appendChild(div);
@@ -505,7 +528,37 @@ function render() {
 }
 
 function escapeHtml(text) {
-  return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+  return String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/\n/g,'<br>');
+}
+
+// Turns **bold**, headings, lists and [1] into proper formatting. Everything is escaped first.
+function formatAnswer(text, mi) {
+  const inline = s => escapeHtml(s)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(“"])\*([^*\s][^*]*?)\*(?=[\s.,;:!?)”"]|$)/g, '$1<em>$2</em>')
+    .replace(/\[(\d+)\]/g, (_, n) => `<a class="cite" href="#src-${mi}-${n}" onclick="return openSource('src-${mi}-${n}')" aria-label="Source ${n}">[${n}]</a>`);
+  let html = '', list = '', para = [];
+  const endPara = () => { if (para.length) html += `<p>${para.map(inline).join('<br>')}</p>`; para = []; };
+  const endList = () => { if (list) html += `</${list}>`; list = ''; };
+  for (const line of String(text).split('\n')) {
+    let m;
+    if (!line.trim() || /^\s*([-*_]\s*){3,}$/.test(line)) { endPara(); endList(); }
+    else if ((m = line.match(/^\s*#{1,6}\s+(.*)$/))) { endPara(); endList(); html += `<h4>${inline(m[1].replace(/\*\*/g, ''))}</h4>`; }
+    else if ((m = line.match(/^\s*>\s?(.*)$/))) { endPara(); endList(); html += `<blockquote>${inline(m[1])}</blockquote>`; }
+    else if ((m = line.match(/^\s*(?:([-*•])|\d+[.)])\s+(.*)$/))) {
+      endPara(); const kind = m[1] ? 'ul' : 'ol';
+      if (list !== kind) { endList(); html += `<${kind}>`; list = kind; }
+      html += `<li>${inline(m[2])}</li>`;
+    } else { endList(); para.push(line); }
+  }
+  endPara(); endList();
+  return html;
+}
+
+function openSource(id) {
+  const el = document.getElementById(id);
+  if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  return false;
 }
 
 // ─── INPUT HANDLING ─────────────────────────────────────────────────────────
@@ -537,7 +590,7 @@ async function send() {
       body: JSON.stringify({
         question: text,
         tradition: currentTradition,
-        history: messages.slice(-6),
+        history: messages.slice(0, -1).slice(-6).map(({ role, content }) => ({ role, content })),
       }),
     });
 
@@ -556,7 +609,7 @@ async function send() {
     console.error(err);
     messages.push({
       role: "assistant",
-      content: "The archive trembles — a connection was lost between realms. Try again.",
+      content: "The archive trembles. A connection was lost between realms. Try again.",
       sources: [],
     });
   } finally {
