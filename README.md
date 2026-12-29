@@ -80,6 +80,6 @@ The code is under the MIT license. See `LICENSE`. The books are in the public do
 
 ## Citation
 
-Gautreaux, R. J. (2026). *Gabriel's Intern: A question-answering archive of the world's sacred texts* (Version 2.0.0) [Computer software]. https://github.com/RyanGautreaux/akashieksrecords
+Gautreaux, R. J. (2026). *Gabriel's Intern: A question-answering archive of the world's sacred texts* (Version 2.0.0) [Computer software]. https://github.com/RyanGautreaux/gabriels-intern
 
 Version 1.0.0 is archived at https://doi.org/10.5281/zenodo.24957644.
