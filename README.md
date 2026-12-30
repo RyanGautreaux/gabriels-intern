@@ -38,6 +38,8 @@ The Bahá'í Faith appears in the menu but has no texts, because the English tra
 - **More labels:** ancient writings outside the Bible, and accounts written by a tradition's opponents, are marked as such.
 - **Numbers and quotations** must be in the passage the sentence cites. If they are really in another passage, that one is cited as well.
 - **The second reader** now checks every sentence, including those with no citation.
+- **A paragraph with no citation at all is removed**, unless it says what the books do not cover.
+- **Two things are always said**, by the app itself if the AI leaves them out: these books never name artificial intelligence, and they cannot settle by themselves whether something happened as history.
 
 ## What changed in version 2.1
 
