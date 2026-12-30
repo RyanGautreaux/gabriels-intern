@@ -12,10 +12,10 @@ license: MIT
 identifiers:
   - type: doi
     value: 10.5281/zenodo.24957644
-    description: "Archived copy of version 1.0.0"
+    description: "All versions, archived on Zenodo"
 url: "https://gabrielsintern.netlify.app/"
 repository-code: "https://github.com/RyanGautreaux/gabriels-intern"
-abstract: "Answers questions about 28 religious and esoteric traditions from a built-in library of 144 public-domain and openly licensed books. A Groq-hosted language model writes each answer from retrieved passages only; the software then removes unverified quotations, references and links, and shows the source passages."
+abstract: "Answers questions about 28 religious and esoteric traditions from a built-in library of 144 public-domain and openly licensed books. A Groq-hosted language model writes each answer from retrieved passages only; the software then removes unverified quotations, references and links, and shows the source passages. The code is under the MIT license; the texts keep their own terms, listed in the README."
 keywords:
   - sacred texts
   - religious studies
