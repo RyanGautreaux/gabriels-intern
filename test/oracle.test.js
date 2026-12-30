@@ -1,6 +1,6 @@
 // Run with:  node --test
 const test = require("node:test"), assert = require("node:assert");
-const { check, gather, lookup, load, answerQuestion, finish, widen, numbersIn, secondReader, without, mend, MODERN } = require("../src/oracle.js");
+const { check, gather, lookup, load, answerQuestion, finish, widen, numbersIn, secondReader, without, mend, cited, honest, MODERN } = require("../src/oracle.js");
 const none = { terms: [], refs: [] };
 
 test("the library is complete", () => {
@@ -162,4 +162,26 @@ test("AI: artificial beings from at least six traditions reach the answer", () =
 test("every shelf file is small enough for GitHub's website", () => {
   const fs = require("node:fs"), dir = require("node:path").join(__dirname, "..", "library");
   for (const f of fs.readdirSync(dir)) assert.ok(fs.statSync(require("node:path").join(dir, f)).size < 25e6, f);
+});
+
+// Real answers from the test copy of version 2.2, Dec 29, 2026.
+test("Noah: the reader is always told that the books alone cannot settle it, and Josephus is heard", async () => {
+  fake('{"terms":["Noah","ark","flood"],"refs":["Genesis 6:9","Genesis 7:6","Genesis 7:7","Genesis 8:1"],"traditions":["bible"]}', "Genesis records that Noah was righteous [1].", '{"unsupported":[]}');
+  const r = await ask("was noah a real person", ALL); assert.match(r.answer, /cannot settle whether it happened/);
+  const w = widen("was noah a real person", ALL, { terms: ["Noah", "ark", "flood"], refs: ["Genesis 6:9", "Genesis 7:6", "Genesis 7:7", "Genesis 8:1"], traditions: ["bible"] });
+  assert.ok(gather(w.traditions, "was noah a real person", w).some((p) => p.book.kind === "history"));
+  assert.equal((honest("They cannot prove it as history [1].", { historical: true }).match(/cannot/g) || []).length, 1);
+});
+test("the second reader cannot remove the line that says what the books do not cover", async () => {
+  fake(PLAN, "These books do not name computers. He says to pray in secret [1]. He says to be brief [1].", '{"unsupported":[1]}');
+  assert.match((await ask("How should I pray?")).answer, /do not name computers/);
+});
+test("a paragraph from memory, with no citation, is removed", () => {
+  const t = cited("The canonical Gospels contain only a few brief references to Jesus' youth (the visit to the temple at age twelve in Luke). The apocryphal texts preserve these stories:\n\n- He makes sparrows from clay [1].\n\nThis shows how faith grows over time.");
+  assert.doesNotMatch(t, /age twelve|faith grows/); assert.match(t, /preserve these stories:/); assert.match(t, /sparrows from clay \[1\]/);
+});
+test("a question about AI opens by saying the books never name it", () => {
+  const w = widen("how do religions treat AI", ALL, { terms: [], refs: [], traditions: [] });
+  assert.match(honest("The Lieh Tzu tells of an artificer [1].", w), /^None of these books names artificial intelligence/); assert.doesNotMatch(honest("These books never name it [1].", w), /^None/);
+  assert.match(honest("Raba made a man, and he did not answer [1].", w), /^None/);
 });
