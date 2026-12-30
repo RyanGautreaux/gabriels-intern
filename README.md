@@ -122,4 +122,4 @@ The code is under the MIT license. See `LICENSE`. The texts are not: each keeps 
 
 Gautreaux, R. J. (2026). *Gabriel's Intern: A question-answering archive of the world's sacred texts* (Version 2.2.0) [Computer software]. https://github.com/RyanGautreaux/gabriels-intern
 
-Version 1.0.0 is archived at https://doi.org/10.5281/zenodo.24957644.
+All versions are archived at https://doi.org/10.5281/zenodo.24957644. That link always opens the newest one.
