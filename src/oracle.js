@@ -12,7 +12,7 @@ const path = require("path");
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 const CHECK_MODEL = process.env.GROQ_CHECK_MODEL || "openai/gpt-oss-20b";      // a smaller model reads each claim against its source
-const TIME_BUDGET_MS = 9000;      // finish before Netlify's older 10-second limit
+const TIME_BUDGET_MS = 24000;     // Netlify allows 60 seconds; some sites have reported being cut off at 30
 const MAX_PASSAGES = 8;
 
 // ─── Library ────────────────────────────────────────────────────────────────
@@ -23,14 +23,21 @@ function libraryDir() {
   if (!hit) throw new Error("The library folder is missing from this deploy. Check included_files in netlify.toml.");
   return hit;
 }
+// The search copy keeps only plain Latin letters. Node stores those in half the space, which matters with a library this size.
+const narrow = (s) => Buffer.from(s.replace(/[^\x00-\xff]+/g, " "), "latin1").toString("latin1");
 const cache = new Map();          // stays warm between questions, so each file is read once
 function load(id) {
   if (cache.has(id)) return cache.get(id);
-  const file = path.join(libraryDir(), id + ".json");
+  const dir = libraryDir();
   let lib = null;
-  if (/^[a-z]+$/.test(id) && fs.existsSync(file)) {
+  // A big shelf is saved in parts: judaism.json, judaism-2.json
+  for (let part = 1; /^[a-z]+$/.test(id); part++) {
+    const file = path.join(dir, `${id}${part > 1 ? "-" + part : ""}.json`);
+    if (!fs.existsSync(file)) break;
     const raw = JSON.parse(fs.readFileSync(file, "utf8"));
-    lib = { id, passages: raw.passages.map(([b, section, text]) => ({ tradition: id, book: raw.books[b], section, text, norm: plain(section + " " + text) })) };
+    const books = lib ? lib.books : raw.books;
+    lib = lib || { id, books, passages: [] };
+    for (const [b, section, text] of raw.passages) lib.passages.push({ tradition: id, book: books[b], section, text, norm: narrow(plain(section + " " + text)) });
   }
   cache.set(id, lib);
   return lib;
@@ -52,31 +59,42 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const ROMAN = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
 const roman = (s) => [...s.toLowerCase()].reduce((n, c, i, a) => n + (ROMAN[c] < (ROMAN[a[i + 1]] || 0) ? -ROMAN[c] : ROMAN[c]), 0);
 const BOOK_ALIAS = { psalm: "psalms", canticles: "song of solomon", "song of songs": "song of solomon", ecclesiasticus: "sirach", apocalypse: "revelation", revelations: "revelation" };
-const REF = /\b((?:[1-3] )?[A-Za-z]+(?: of (?:Solomon|Songs))?) (\d{1,3})(?::(\d{1,3})(?:\s?[-\u2013\u2011]\s?(\d{1,3}))?)?/g;
+const REF = /((?:[A-Za-z0-9']+ ){0,3}[A-Za-z']+) (\d{1,3})(?::(\d{1,3})(?:\s?[-\u2013\u2011]\s?(\d{1,3}))?)?/g;
+const bookName = (s) => BOOK_ALIAS[s] || s;
 // Notes, prefaces and studies are someone writing ABOUT the scripture. Readers are told so.
-const isCommentary = (p) => !["theology", "history"].includes(p.book.kind) && (p.book.kind === "study" || /\b(introduct|preface|foreword|notes?\b|explanation|commentary|translator)/i.test(p.section));
+const isCommentary = (p) => !["theology", "history", "apocrypha", "critic"].includes(p.book.kind) && !/^zohar/.test(p.book.id) && (p.book.kind === "study" || /\b(introduct|preface|foreword|notes?\b|explanation|commentary|translator)/i.test(p.section));
 // What a passage is, when it is not scripture or myth itself. Shown to readers and to the AI.
-const label = (p) => ({ theology: "church teaching, not scripture", history: "ancient historian, not scripture" }[p.book.kind] || (isCommentary(p) ? "commentary, not scripture" : ""));
-const WEIGHT = { theology: 0.9, history: 0.75 };
+const CHURCH = ["catholic", "protestant", "early"];
+const label = (p) => ({ theology: CHURCH.includes(p.tradition) ? "church teaching, not scripture" : "religious teaching, not scripture", history: "ancient historian, not scripture", apocrypha: "ancient writing outside the Bible", critic: "written by an opponent of this tradition" }[p.book.kind] || (isCommentary(p) ? "commentary, not scripture" : ""));
+const WEIGHT = { theology: 0.9, history: 0.75, critic: 0.85 };
 function verseSpan(section) {      // "Matthew 6:5-13" -> {book, ch, a, z}
   const m = /^(.+?) (\d+):(\d+)(?:-(\d+))?$/.exec(section);
-  return m && { book: plain(m[1]), ch: +m[2], a: +m[3], z: +(m[4] || m[3]) };
+  return m && { book: bookName(plain(m[1])), ch: +m[2], a: +m[3], z: +(m[4] || m[3]) };
 }
 function numbered(section) {       // "Chapter 37", "Sura 17, ...", "Book IX · ..."
   return [...section.matchAll(/\b(chapter|sura|book|part|section|tablet|fable|canto)\s+([IVXLCDM]+|\d+)\b/gi)].map((m) => [m[1].toLowerCase(), /^\d/.test(m[2]) ? +m[2] : roman(m[2])]);
+}
+// Every numbered book on a shelf, by name. "Mishnah Berakhot" is also filed under "berakhot".
+function byName(lib) {
+  if (lib.names) return lib.names;
+  lib.names = new Map(); const file = (n, x) => { if (!lib.names.has(n)) lib.names.set(n, []); lib.names.get(n).push(x); };
+  for (const p of lib.passages) { const v = verseSpan(p.section); if (!v) continue; file(v.book, [v, p]); if (/^mishnah /.test(v.book)) file(v.book.slice(8), [v, p]); }
+  return lib.names;
 }
 function lookup(refs, libs) {
   const out = [];
   for (const ref of refs.slice(0, 8)) {
     for (const m of String(ref).matchAll(REF)) {
-      let book = plain(m[1]); book = BOOK_ALIAS[book] || book;
-      const ch = +m[2], a = m[3] ? +m[3] : 0, z = m[4] ? +m[4] : a;
+      const said = plain(m[1]).split(" "), ch = +m[2], a = m[3] ? +m[3] : 0, z = m[4] ? +m[4] : a;
+      const unit = { surah: "sura", ch: "chapter" }[said.at(-1)] || said.at(-1);
       for (const lib of libs) {
-        const unit = { surah: "sura", ch: "chapter" }[book] || book;
-        const hits = ["chapter", "sura"].includes(unit)
-          ? (["taoism", "quran"].includes(lib.id) ? lib.passages.filter((p) => !/\u00b7/.test(p.section) && numbered(p.section).some(([u, n]) => u === unit && n === ch)) : [])
-          : lib.passages.filter((p) => { const v = verseSpan(p.section); return v && v.book === book && v.ch === ch && (!a || (v.a <= z && v.z >= a)); });
-        out.push(...hits.slice(0, 2));
+        if (["chapter", "sura"].includes(unit)) {
+          if (["taoism", "quran"].includes(lib.id)) out.push(...lib.passages.filter((p) => !/\u00b7/.test(p.section) && numbered(p.section).some(([u, n]) => u === unit && n === ch)).slice(0, 2));
+          continue;
+        }
+        // The longest name that fits wins, so "Bereshit Rabbah 8:1" is not read as some other book.
+        const names = byName(lib), key = said.map((_, i) => bookName(said.slice(i).join(" "))).find((k) => names.has(k));
+        if (key) out.push(...names.get(key).filter(([v]) => v.ch === ch && (!a || (v.a <= z && v.z >= a))).slice(0, 2).map(([, p]) => p));
       }
     }
   }
@@ -101,23 +119,25 @@ function search(libs, question, extra = [], limit = MAX_PASSAGES, how = {}) {
   const named = asked.filter((w) => w.length > 3 && titles.some((b) => words(b.title).map(stem).includes(w)));
   const topics = asked.filter((w) => !named.includes(w));
   // In a question about something modern, the question's own words ("concepts", "life") mostly mislead, so they count for little.
-  const terms = topics.map((w) => ({ re: new RegExp("\\b" + forms(w) + "\\b", "g"), w: how.modern ? 0.15 : 1.4, asked: true }));
+  const terms = topics.map((w) => ({ lit: w, re: new RegExp("\\b" + forms(w) + "\\b", "g"), w: how.modern ? 0.15 : 1.4, asked: true }));
   for (const t of extra.slice(0, 14)) {
     const ws = words(String(t)); if (!ws.length) continue;
     const key = ws.map(stem).join(" "); if (topics.includes(key)) continue;
-    terms.push({ re: new RegExp("\\b" + ws.map((x) => forms(stem(x))).join("[^a-z0-9]+(?:[a-z]{1,3} )?") + "\\b", "g"), w: ws.length > 1 ? (how.modern ? 3 : 2) : 1, asked: false });
+    terms.push({ lit: stem(ws[0]), re: new RegExp("\\b" + ws.map((x) => forms(stem(x))).join("[^a-z0-9]+(?:[a-z]{1,3} )?") + "\\b", "g"), w: ws.length > 1 ? (how.modern ? 3 : 2) : 1, asked: false });
   }
   if (!terms.length) return [];
   const avg = all.reduce((n, p) => n + p.norm.length, 0) / all.length;
-  const rows = all.map((p) => ({ p, tf: terms.map((t) => (p.norm.match(t.re) || []).length) }));
+  const count = (norm, t) => (norm.includes(t.lit) ? (norm.match(t.re) || []).length : 0);      // the plain look first: it is far quicker than the pattern
+  let rows = all.map((p) => ({ p, tf: terms.map((t) => count(p.norm, t)) }));
   const idf = terms.map((_, i) => { const df = rows.reduce((n, r) => n + (r.tf[i] ? 1 : 0), 0); return df ? Math.log(1 + (all.length - df + 0.5) / (df + 0.5)) : 0; });
+  rows = rows.filter((r) => r.tf.some(Boolean));
   for (const r of rows) {
     const norm = 1.2 * (0.4 + 0.6 * (r.p.norm.length / avg));
     r.hits = r.tf.filter(Boolean).length;
     r.score = r.tf.reduce((s, f, i) => s + (f ? terms[i].w * idf[i] * (f * 2.2) / (f + norm) : 0), 0) * (1 + 0.12 * r.hits);
-    r.score *= (how.historical && r.p.book.kind === "history" ? 1.8 : 0) || WEIGHT[r.p.book.kind] || (isCommentary(r.p) ? 0.6 : 1);                                  // prefer the scripture to writing about it
+    const isNamed = named.length > 0 && words(r.p.book.title).map(stem).some((w) => named.includes(w));      // the reader asked for this very book
+    r.score *= isNamed ? (isCommentary(r.p) ? 1 : 2.2) : (how.historical && r.p.book.kind === "history" ? 1.8 : 0) || WEIGHT[r.p.book.kind] || (isCommentary(r.p) ? 0.6 : 1);                                  // prefer the scripture to writing about it
     if (topics.filter((w) => plain(r.p.section).includes(w)).length >= 2) r.score *= 1.4;   // the heading itself is about this
-    if (named.length && words(r.p.book.title).map(stem).some((w) => named.includes(w))) r.score *= 1.6;
   }
   // One shared word is usually a coincidence, not a match. Ask for two, unless the question had only one,
   // or the word is a rare name or phrase that means something by itself.
@@ -138,31 +158,39 @@ function search(libs, question, extra = [], limit = MAX_PASSAGES, how = {}) {
 // Old books never say "AI" or "non-human life". These point the search at what they do say.
 const MODERN = [
   [/\b(a\.?i\.?|artificial(?:ly)? (?:intelligence|life|beings?|minds?)|robots?|androids?|machine (?:intelligence|learning|consciousness)|chat ?bots?|computers?|algorithms?)\b/i,
-    ["created a man", "automaton", "golden handmaids", "golden maids", "life unto the image", "endowed with the power of speech", "Homunculus", "image should both speak", "artificial"], ["kabbalah", "alchemy", "greek", "bible", "egyptian"],
-    [["kabbalah", "Rabba once created a man (out of dust)"], ["alchemy", "an automaton endowed with the power of speech"], ["greek", "There were golden handmaids also who worked for him"], ["bible", "give life unto the image of the beast"], ["egyptian", "these figures became alive"], ["kabbalah", "doctrine of artificial productions"]]],
+    ["created a man", "automaton", "golden handmaids", "golden maids", "golden image", "mannikins", "life unto the image", "endowed with the power of speech", "Homunculus", "image should both speak", "artificial"], ["taoism", "judaism", "greek", "norse", "maya", "bible", "alchemy", "egyptian"],
+    [["taoism", "any one would have taken it for a live human being"], ["judaism", "Raba created a man and sent him up to R. Zera"], ["greek", "There were golden handmaids also who worked for him"], ["norse", "Mould a bride from gold and silver"], ["maya", "resolved to create mannikins carved out of wood"], ["bible", "give life unto the image of the beast"], ["alchemy", "an automaton endowed with the power of speech"], ["egyptian", "these figures became alive"], ["kabbalah", "doctrine of artificial productions"]]],
   [/\b(non[- ]?human|animals?|wildlife|creatures|pets?)\b/i,
-    ["dumb animals", "brute animals", "irrational animals", "irrational creatures", "beasts", "souls of brute", "dominion over the fish", "kill any living thing", "life of his beast", "animals and plants"], [],
-    [["catholic", "the life of animals and plants is preserved not for themselves but for man"], ["catholic", "as the souls of brute animals have no"], ["catholic", "Nevertheless we can love irrational creatures out of charity"], ["bible", "let them have dominion over the fish of the sea"], ["bible", "regardeth the life of his beast"], ["quran", "nor fowl that flieth with its wings, but is a folk like you"], ["buddhism", "embrace all living beings with kindness"]]],
-  [/\b(aliens?|extra-?terrestrials?|other planets|life on other)\b/i, ["only one world", "other worlds", "many worlds", "plurality of worlds"], [], [["catholic", "The very order of things created by God shows the unity of the world"]]],
-  [/\b(environment(?:al)?|climate|ecolog\w+|nature conservation)\b/i, ["dress it and to keep it", "replenish the earth", "dominion over the fish", "the land shall rest", "fruits of the earth"], [], [["bible", "to dress it and to keep it"], ["bible", "let them have dominion over the fish of the sea"]]],
+    ["dumb animals", "brute animals", "irrational animals", "irrational creatures", "beasts", "souls of brute", "dominion over the fish", "kill any living thing", "life of his beast", "animals and plants", "pain of the animals"], [],
+    [["catholic", "the life of animals and plants is preserved not for themselves but for man"], ["judaism", "the pain of man and the pain of other living beings"], ["quran", "nor fowl that flieth with its wings, but is a folk like you"], ["buddhism", "embrace all living beings with kindness"], ["bible", "let them have dominion over the fish of the sea"], ["catholic", "as the souls of brute animals have no"], ["bible", "regardeth the life of his beast"], ["catholic", "Nevertheless we can love irrational creatures out of charity"]]],
+  [/\b(aliens?|extra-?terrestrials?|other planets|life on other)\b/i, ["only one world", "other worlds", "many worlds", "plurality of worlds", "innumerable worlds"], [], [["catholic", "The very order of things created by God shows the unity of the world"], ["judaism", "He continuously created worlds and destroyed them, until He created the current one"], ["hinduism", "innumerable worlds hang down like fruits"]]],
+  [/\b(environment(?:al)?|climate|ecolog\w+|nature conservation)\b/i, ["dress it and to keep it", "replenish the earth", "dominion over the fish", "the land shall rest", "fruits of the earth", "destroy My world"], [], [["bible", "to dress it and to keep it"], ["judaism", "Make certain that you do not ruin and destroy My world"], ["bible", "let them have dominion over the fish of the sea"]]],
 ];
 // The fourth item is a short reading list: passages known to bear on the topic, found by their own words.
 const shelved = (list, libs) => list.map(([id, words]) => libs.find((l) => l.id === id)?.passages.find((p) => p.text.includes(words))).filter(Boolean);
 // "How do Catholics see..." names a shelf without using its title.
-const PEOPLE = { catholic: /\bcatholic|\b(pope|papal|aquinas|augustine|catechism)\b/i, quran: /\b(muslims?|islam(?:ic)?|quran|koran|sufis?)\b/i, kabbalah: /\b(jews?|jewish|judaism|talmud|rabbis?|josephus)\b/i, buddhism: /\bbuddhis[mt]/i, hinduism: /\bhindu/i, taoism: /\b[td]aois[mt]/i, sikh: /\bsikh/i, jain: /\bjain/i, shinto: /\bshinto/i, confucian: /\bconfucian/i, zoroastrian: /\bzoroastrian/i, masonic: /\b(freemason|masonic|masons?\b)/i };
+const PEOPLE = { catholic: /\bcatholic|\b(pope|papal|aquinas|augustine|catechism)\b/i, quran: /\b(muslims?|islam(?:ic)?|quran|koran|sufis?)\b/i,
+  judaism: /\b(jews?|jewish|judaism|torah|talmud|midrash\w*|mishnah?|rabbis?|rashi|maimonides|josephus)\b/i, kabbalah: /\b(kabbal\w*|qabbal\w*|cabal\w*|zohar|sefir\w+|sephir\w+|ein sof)\b/i,
+  early: /\b(church fathers|early (?:church|christians?|christianity)|apocryph\w+|origen|justin martyr)\b/i, protestant: /\bprotestant|\b(calvin\w*|luther\w*|reformation)\b/i, mormon: /\b(mormon\w*|latter[- ]day|lds|nephi)\b/i, maya: /\b(mayan?s?|aztecs?|popol vuh|mesoamerica\w*)\b/i, gnostic: /\bgnostic/i,
+  buddhism: /\bbuddhis[mt]/i, hinduism: /\bhindu/i, taoism: /\b[td]aois[mt]/i, sikh: /\bsikh/i, jain: /\bjain/i, shinto: /\bshinto/i, confucian: /\bconfucian/i, zoroastrian: /\bzoroastrian/i, masonic: /\b(freemason|masonic|masons?\b)/i };
+// Shelves that lean on another one.
+const BESIDE = { catholic: ["bible"], protestant: ["bible"], early: ["bible"], mormon: ["bible"] };
 function widen(question, ids, plan) {
   const out = { terms: [...plan.terms], refs: plan.refs, traditions: [...plan.traditions], modern: false,
     historical: /\b(real (?:person|people|man|woman|event|place)|really (?:exist|happen|live)\w*|actually (?:exist|happen|live)\w*|histor(?:y|ical|ically)|(?:did|was) .{2,40} (?:exist|happen|real)\b)/i.test(question) };
   for (const [re, terms, where, list = []] of MODERN) if (re.test(question)) { out.modern = true; out.list = [...(out.list || []), ...list]; if (!where.length && !out.traditions.length) out.traditions = [...new Set(list.map(([id]) => id))]; out.terms = [...new Set([...terms, ...out.terms])]; out.traditions = [...new Set([...where, ...out.traditions])]; }
   const named = Object.keys(PEOPLE).filter((id) => ids.includes(id) && PEOPLE[id].test(question));
-  if (named.length) out.traditions = [...new Set([...named, ...(named.some((n) => ["catholic", "kabbalah"].includes(n)) ? ["bible"] : []), ...(named.length > 1 ? out.traditions : [])])];
+  if (named.length) out.traditions = [...new Set([...named, ...named.flatMap((n) => BESIDE[n] || []), ...(named.length > 1 ? out.traditions : [])])];
   out.traditions = out.traditions.filter((t) => ids.includes(t)); return out;
 }
 
 function gather(ids, question, plan) {
   const libs = ids.map(load).filter(Boolean);
-  const direct = [...new Set([...shelved(plan.list || [], libs), ...lookup([question, ...(plan.refs || [])], libs)])].slice(0, 6);
+  const refs = [question, ...(plan.refs || [])];
+  if (/\brashi\b/i.test(question)) refs.splice(1, 0, ...(plan.refs || []).map((r) => `Rashi on ${r}`));
+  const direct = [...new Set([...shelved(plan.list || [], libs), ...lookup(refs, libs)])].slice(0, plan.modern ? MAX_PASSAGES : 6);
   const room = MAX_PASSAGES - direct.length;
+  if (!room) return direct;
   let found;
   if (libs.length > 1) {           // comparing traditions: take turns so no single one crowds out the rest
     const lists = libs.length > 6 ? [] : libs.map((l) => search([l], question, plan.terms, 4, plan)).filter((l) => l.length); found = [];
@@ -191,7 +219,7 @@ async function groq(messages, { ms, max_tokens, temperature, model = MODEL }) {
 // Asks the AI WHERE to look. Its suggestions only steer the search: nothing it says here reaches the reader.
 async function planSearch(question, history, ids, ms) {
   const sys = `You help search a library of old public-domain translations. Reply with JSON only:
-{"terms": [up to 12 words or short phrases that nineteenth-century translations would use for this topic, including older synonyms and names. If the question is about something modern, give the nearest things these books DO contain: for artificial intelligence, made or moulded men, speaking statues, automata], "refs": [up to 6 exact places if you know them, written like "Matthew 6:9-13", "Sura 17" or "Chapter 37"], "traditions": [ids that matter, chosen from: ${ids.join(", ")}]}${ids.includes("catholic") ? "\nThe catholic shelf holds Aquinas, Augustine and the Baltimore Catechism. The kabbalah shelf holds the Talmud, Jewish legends and Josephus." : ""}`;
+{"terms": [up to 12 words or short phrases that nineteenth-century translations would use for this topic, including older synonyms and names. If the question is about something modern, give the nearest things these books DO contain: for artificial intelligence, made or moulded men, speaking statues, automata], "refs": [up to 6 exact places if you know them, written like "Matthew 6:9-13", "Sura 17" or "Chapter 37"], "traditions": [ids that matter, chosen from: ${ids.join(", ")}]}${ids.includes("catholic") ? "\nSome shelves: catholic = Aquinas, Augustine, Thomas à Kempis, Baltimore Catechism. judaism = Torah and Hebrew Bible, Rashi, Mishnah, Talmud, Midrash Rabbah, Maimonides, Josephus. kabbalah = Zohar, Sefer Yetzirah, Gates of Light. early = apocryphal gospels and acts, 2 Enoch, church fathers, Origen. gnostic = Pistis Sophia, and Irenaeus and Hippolytus writing against the Gnostics. protestant = Calvin, Luther. mormon = Book of Mormon. maya = Aztec and Maya. norse = the Eddas and the Finnish Kalevala. refs may also look like \"Mishnah Berakhot 1:1\" or \"Bereshit Rabbah 8:1\"." : ""}`;
   try {
     const last = history.filter((m) => m.role === "user").slice(-2, -1)[0];
     const out = await groq([{ role: "system", content: sys }, { role: "user", content: (last ? `Earlier question: ${last.content}\n` : "") + `Question: ${question}` }], { ms, max_tokens: 500, temperature: 0 });
@@ -212,9 +240,9 @@ function problemsIn(sentence, passages, hay) {
   for (const q of quotes) for (const part of q.split(/\.\.\.|…|\[[^\]]*\]/)) {
     const f = flat(part); if (f.split(" ").length >= 4 && !hay.includes(f)) bad.push(`the quote "${part.trim().slice(0, 80)}" is not in the passages`);
   }
-  for (const m of sentence.matchAll(/\b((?:[1-3] )?[A-Z][a-z]+(?: of Solomon)?) (\d{1,3}):(\d{1,3})(?:\s?[-\u2013\u2011]\s?(\d{1,3}))?/g)) {
-    const book = BOOK_ALIAS[plain(m[1])] || plain(m[1]), a = +m[3], z = +(m[4] || m[3]);
-    const covered = (v) => passages.some((p) => { const s = verseSpan(p.section); return s && s.book === book && s.ch === +m[2] && s.a <= v && s.z >= v; });
+  for (const m of sentence.matchAll(/\b((?:[1-4] )?[A-Z][a-z]+(?: of Solomon)?) (\d{1,3}):(\d{1,3})(?:\s?[-\u2013\u2011]\s?(\d{1,3}))?/g)) {
+    const book = bookName(plain(m[1])), a = +m[3], z = +(m[4] || m[3]);
+    const covered = (v) => passages.some((p) => { const s = verseSpan(p.section); return s && (s.book === book || (s.book.endsWith(" " + book) && !/^\d /.test(s.book))) && s.ch === +m[2] && s.a <= v && s.z >= v; });
     if (!(covered(a) && covered(z)) && !raw.includes(plain(m[0]))) bad.push(`${m[0]} is not one of the passages`);
   }
   const have = passages.flatMap((p) => { const v = verseSpan(p.section); return v ? [["chapter", v.ch]] : numbered(p.section); });
@@ -235,7 +263,7 @@ function problemsIn(sentence, passages, hay) {
 const UNIT = Object.fromEntries("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ").map((w, i) => [w, i]));
 Object.assign(UNIT, { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, threescore: 60, fourscore: 80 });
 function numbersIn(text, loose) {
-  const out = new Set(), toks = plain(text).replace(/\b\d{1,3}:\d{1,3}(?:[-\u2013]\d{1,3})?/g, " ").replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d+|[a-z]+|[^\sa-z\d-]/g) || [];
+  const out = new Set(), toks = plain(text).replace(/\b(hundred|thousand|\w+teen)th\b/g, "$1").replace(/\b\d{1,3}:\d{1,3}(?:[-\u2013]\d{1,3})?/g, " ").replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d+|[a-z]+|[^\sa-z\d-]/g) || [];
   let total = 0, cur = 0, on = false;
   const end = () => { if (on) out.add(total + cur); total = cur = 0; on = false; };
   toks.forEach((w, i) => {
@@ -253,6 +281,20 @@ function numbersIn(text, loose) {
 const isTitle = (l) => /^\s*(#{1,6}\s|\*\*[^*]+\*\*:?\s*$)/.test(l);
 
 const LINK = "\u0001";      // marks where the AI typed a link; links never reach the reader
+const sentences = (line) => line.match(/(?:“[^”]*”|"[^"]*"|\b(?:ch|v|vv|no|st|trans|vol|cf|i\.e|e\.g)\.|[^.!?“"]|[.!?](?![\s“"*\[]|$))*(?:[.!?]+[”"’'*_)]*(?:\s*\[\d+\])*\s*|$)/gi).filter(Boolean);
+
+// A number or a quotation has to be in the passage the sentence CITES, not just somewhere in the pile.
+// If it is really in another passage, that passage is cited as well, so a reader who opens the source will find it.
+function mend(s, passages) {
+  const cited = [...new Set([...s.matchAll(/\[(\d+)\]/g)].map((m) => +m[1]))]; if (!cited.length) return s;
+  const nums = passages.map((p) => numbersIn(p.section + " " + p.text, true)), texts = passages.map((p) => flat(p.section + " " + p.text)), add = [];
+  const need = (has) => { if ([...cited, ...add].some((n) => has(n - 1))) return; const i = passages.findIndex((_, k) => has(k)); if (i >= 0) add.push(i + 1); };
+  for (const n of numbersIn(s.replace(/\[\d+\]/g, " ").replace(/\b(?:question|article|chapter|book|sura|surah|tablet|part|psalm|canto|fable|section)s? \d+/gi, " "))) if (n > 12) need((k) => nums[k].has(n));
+  for (const m of s.matchAll(/“([^”]+)”|"([^"]+)"/g)) { const f = flat(m[1] || m[2]); if (f.split(" ").length >= 4) need((k) => texts[k].includes(f)); }
+  if (!add.length) return s;
+  const last = s.lastIndexOf("]") + 1; return s.slice(0, last) + add.map((n) => `[${n}]`).join("") + s.slice(last);
+}
+
 function check(answer, passages) {
   const hay = passages.map((p) => flat(p.section + " " + p.text)).join(" | ");
   let t = answer.replace(/\r/g, "").replace(/【(\d+)[^】]*】/g, "[$1]")
@@ -264,10 +306,10 @@ function check(answer, passages) {
   t = t.split("\n").map((line) => {
     if (/^\s*[>|]/.test(line)) { const b = problemsIn(line, passages, hay); if (b.length) { problems.push(...b); return null; } return line; }
     // Split into sentences without cutting inside a quotation.
-    const parts = line.match(/(?:“[^”]*”|"[^"]*"|\b(?:ch|v|vv|no|st|trans|vol|cf|i\.e|e\.g)\.|[^.!?“"]|[.!?](?![\s“"*\[]|$))*(?:[.!?]+[”"’'*_)]*(?:\s*\[\d+\])*\s*|$)/gi).filter(Boolean);
+    const parts = sentences(line);
     // A sentence that only pointed at a link ("See https://...") goes with the link. Any other sentence just loses it.
     const pointer = (s) => s.includes(LINK) && (/^\W*(?:see|read|visit|go to|source|link|more|find|available|for more)\b/i.test(s.split(LINK).join("")) || (s.match(/[a-z]{2,}/gi) || []).length < 4);
-    const keep = parts.filter((s) => { if (pointer(s)) return false; const b = problemsIn(s, passages, hay); problems.push(...b); return !b.length; }).map((s) => s.split(LINK).join(""));
+    const keep = parts.filter((s) => { if (pointer(s)) return false; const b = problemsIn(s, passages, hay); problems.push(...b); return !b.length; }).map((s) => mend(s.split(LINK).join(""), passages));
     if (keep.length === parts.length) return keep.join("");
     const left = keep.join("").trim(); return /[A-Za-z]/.test(left.replace(/^[\s\-*\d.#]+/, "")) ? left : null;
   }).filter((l, i, a) => l !== null && !(/:\s*$/.test(l) && a.slice(i + 1).find((x) => x === null || x.trim()) === null))      // "He says:" with the quote removed
@@ -279,24 +321,29 @@ function check(answer, passages) {
 // Keeps only the sources the answer actually used, numbered in the order they appear.
 function finish(text, passages) {
   const order = []; text = text.replace(/\[(\d+)\]/g, (_, n) => { if (!order.includes(n)) order.push(n); return `[${order.indexOf(n) + 1}]`; });
-  return { answer: text, sources: order.map((n, i) => { const p = passages[n - 1]; return { n: i + 1, title: p.book.title, by: p.book.by, section: p.section === p.book.title ? "" : p.section, commentary: isCommentary(p), label: label(p), tradition: p.tradition, url: p.book.url, text: p.text }; }) };
+  return { answer: text, sources: order.map((n, i) => { const p = passages[n - 1]; return { n: i + 1, title: p.book.title, by: p.book.by, section: p.section === p.book.title ? "" : p.section, commentary: isCommentary(p), label: label(p), tradition: p.tradition, url: p.book.url, license: p.book.license || "", text: p.text }; }) };
 }
 
-// A second, smaller model reads each cited sentence beside its passage and flags any the passage does not state.
-// If it is slow or busy the answer goes out as it is: the checks above have already run.
+// A second, smaller model reads every sentence beside the passages and lists the ones they do not support.
+// Returns null if it is slow or busy. The checks above have already run by then.
 async function secondReader(text, passages, ms) {
-  const parts = text.split(/(?<=\[\d+\][.!?]?)\s+(?=[A-Z“"*])|\n+/).filter((s) => /\[\d+\]/.test(s));
-  if (!parts.length || ms < 900) return text;
+  const parts = text.split("\n").flatMap(sentences).map((x) => x.trim()).filter((x) => (x.match(/[a-z]{2,}/gi) || []).length >= 5);
   const used = [...new Set([...text.matchAll(/\[(\d+)\]/g)].map((m) => +m[1]))];
+  if (!parts.length || !used.length || ms < 900) return null;
   try {
-    const out = await groq([{ role: "system", content: `You check citations. For each claim, look ONLY at the passages it cites. Reply with JSON only: {"unsupported": [numbers of claims that say something their cited passages do not state]}. A fair paraphrase or summary is supported. A detail that appears nowhere in the cited passages is not.` },
-      { role: "user", content: `PASSAGES\n${used.map((n) => `[${n}] ${passages[n - 1].section}\n${passages[n - 1].text}`).join("\n\n")}\n\nCLAIMS\n${parts.map((s, i) => `${i + 1}. ${s}`).join("\n")}` }], { ms, max_tokens: 400, temperature: 0, model: CHECK_MODEL });
+    const out = await groq([{ role: "system", content: `You check an answer against its sources. For each numbered sentence, look at the passages it cites. Reply with JSON only: {"unsupported": [sentence numbers]}.
+List a sentence if:
+- it gives a detail its cited passages do not state,
+- it gets wrong who did, made or said something. Each passage opens with its title, and "he" usually means the person in the title, not a writer who is reporting,
+- it cites nothing and adds a fact or an interpretation that no passage states.
+Do not list a fair paraphrase or summary, or a sentence that only says what the passages do not cover or cannot prove.` },
+      { role: "user", content: `PASSAGES\n${used.map((n) => `[${n}] Title: ${passages[n - 1].book.title}, ${passages[n - 1].section}\n${passages[n - 1].text}`).join("\n\n")}\n\nSENTENCES\n${parts.map((x, i) => `${i + 1}. ${x}`).join("\n")}` }], { ms, max_tokens: 1500, temperature: 0, model: CHECK_MODEL });
     const bad = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)).unsupported;
-    if (!Array.isArray(bad) || !bad.length || bad.length >= parts.length) return text;
-    for (const n of bad) if (parts[n - 1]) text = text.replace(parts[n - 1], "");
-    return text.replace(/ {2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
-  } catch { return text; }
+    return Array.isArray(bad) ? [...new Set(bad)].map((n) => parts[n - 1]).filter(Boolean) : null;
+  } catch { return null; }
 }
+const without = (text, bad) => bad.reduce((t, x) => t.replace(x, ""), text).replace(/ {2,}/g, " ").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+const claims = (text) => text.split("\n").flatMap(sentences).filter((x) => /\[\d+\]/.test(x)).length;
 
 // ─── The whole trip ─────────────────────────────────────────────────────────
 async function answerQuestion({ question, history = [], ids, focus, voice, notFound }) {
@@ -305,7 +352,7 @@ async function answerQuestion({ question, history = [], ids, focus, voice, notFo
   if (history.at(-1)?.role === "user" && history.at(-1).content.trim() === question.trim()) history = history.slice(0, -1);
 
   const plan = widen(question, ids, await planSearch(question, [...history, { role: "user", content: question }], ids, 2600));
-  const first = ids.length > 1 && plan.traditions.length ? plan.traditions.slice(0, 6) : ids;
+  const first = ids.length > 1 && plan.traditions.length ? plan.traditions.slice(0, plan.modern ? MAX_PASSAGES : 6) : ids;
   let passages = gather(first, question, plan);
   if (!passages.length && first.length < ids.length) passages = gather(ids, question, plan);      // the hint was wrong, so try every shelf
   if (!passages.length) return { answer: notFound, sources: [], found: false };
@@ -321,7 +368,10 @@ RULES
 - Quotation marks are only for words copied exactly from a passage. Otherwise paraphrase without quotation marks.
 - Never write a link or web address, and do not add a list of sources. The app shows them.
 - Cite only a passage that itself states the claim. If no passage here states it, leave it out, even if it is well known.
-- If a passage is marked as commentary, church teaching or history, name who says it (for example "Aquinas argues" or "Josephus reports"). Do not present it as scripture.
+- Every sentence that states a fact or an interpretation needs a citation. Do not add your own moral or summary of what the texts "really" mean.
+- Each passage opens with its title. When it says "he" without a name, it usually means the person in the title, not the writer who is reporting. Get right who made, did or said each thing.
+- If the question asks about religions in general, use passages from as many different traditions as really bear on it, with a sentence or two for each.
+- If a passage is marked as commentary, teaching, history, a writing outside the Bible or an opponent's account, name who says it (for example "Aquinas argues", "Josephus reports" or "Irenaeus, who opposed the Gnostics, says"). Do not present it as scripture.
 - If the question is about something modern that these books never name, say so in the first sentence, then give the closest things they do describe and why they are close. Do not claim the books foresaw it.
 - If the question asks whether a person was real or an event happened, say what the books claim, then say plainly that these books alone cannot settle it as history.
 - If the passages answer only part of the question, answer that part and say plainly what they do not cover.
@@ -343,10 +393,20 @@ ${shelf}`;
       if (again && !/NOT_FOUND/.test(again)) { const second = check(again, passages); if (second.problems.length < result.problems.length) result = second; }
     } catch { /* keep the first answer, with the unsupported lines already removed */ }
   }
-  if (!/\[\d+\]/.test(result.text)) {
-    return { ...finish(passages.slice(0, 3).map((_, i) => `[${i + 1}]`).join(""), passages), answer: "I found passages that touch on this, but not an answer I can back up word for word. Here is what I found, so you can read it yourself.", found: true };
+  // The second reader. If it leaves too little standing, the answer is written once more with its notes, then read again.
+  let text = result.text, notes = /\[\d+\]/.test(text) ? await secondReader(text, passages, Math.min(left(), 6000)) : null, checked = notes !== null;
+  if (notes?.length) {
+    text = without(text, notes);
+    if (claims(text) < 2 && left() > 5000) try {
+      const again = check(await groq([...messages, { role: "assistant", content: result.text }, { role: "user", content: `These sentences are not supported by the passages they cite: ${notes.slice(0, 6).join(" / ")} Rewrite the whole answer using only what the passages state, without mentioning this correction.` }], { ms: left() - 2500, max_tokens: 1200, temperature: 0 }), passages).text;
+      const more = await secondReader(again, passages, Math.min(left(), 6000)), better = more ? without(again, more) : "";
+      if (claims(better) > claims(text)) text = better;
+    } catch { /* keep the shorter answer */ }
   }
-  return { ...finish(await secondReader(result.text, passages, Math.min(left(), 2500)), passages), found: true };
+  if (!/\[\d+\]/.test(text)) {
+    return { ...finish(passages.slice(0, 3).map((_, i) => `[${i + 1}]`).join(""), passages), answer: "I found passages that touch on this, but not an answer I can back up word for word. Here is what I found, so you can read it yourself.", found: true, checked };
+  }
+  return { ...finish(text, passages), found: true, checked };
 }
 
-module.exports = { answerQuestion, search, lookup, gather, check, finish, load, planSearch, widen, numbersIn, secondReader, MODERN };
+module.exports = { answerQuestion, search, lookup, gather, check, finish, load, planSearch, widen, numbersIn, secondReader, without, mend, MODERN };
