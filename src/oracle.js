@@ -159,11 +159,11 @@ function search(libs, question, extra = [], limit = MAX_PASSAGES, how = {}) {
 const MODERN = [
   [/\b(a\.?i\.?|artificial(?:ly)? (?:intelligence|life|beings?|minds?)|robots?|androids?|machine (?:intelligence|learning|consciousness)|chat ?bots?|computers?|algorithms?)\b/i,
     ["created a man", "automaton", "golden handmaids", "golden maids", "golden image", "mannikins", "life unto the image", "endowed with the power of speech", "Homunculus", "image should both speak", "artificial"], ["taoism", "judaism", "greek", "norse", "maya", "bible", "alchemy", "egyptian"],
-    [["taoism", "any one would have taken it for a live human being"], ["judaism", "Raba created a man and sent him up to R. Zera"], ["greek", "There were golden handmaids also who worked for him"], ["norse", "Mould a bride from gold and silver"], ["maya", "resolved to create mannikins carved out of wood"], ["bible", "give life unto the image of the beast"], ["alchemy", "an automaton endowed with the power of speech"], ["egyptian", "these figures became alive"], ["kabbalah", "doctrine of artificial productions"]]],
+    [["taoism", "any one would have taken it for a live human being"], ["judaism", "Raba created a man and sent him up to R. Zera"], ["greek", "There were golden handmaids also who worked for him"], ["norse", "Mould a bride from gold and silver"], ["maya", "resolved to create mannikins carved out of wood"], ["bible", "give life unto the image of the beast"], ["alchemy", "an automaton endowed with the power of speech"], ["egyptian", "these figures became alive"], ["kabbalah", "doctrine of artificial productions"]], "artificial intelligence"],
   [/\b(non[- ]?human|animals?|wildlife|creatures|pets?)\b/i,
     ["dumb animals", "brute animals", "irrational animals", "irrational creatures", "beasts", "souls of brute", "dominion over the fish", "kill any living thing", "life of his beast", "animals and plants", "pain of the animals"], [],
     [["catholic", "the life of animals and plants is preserved not for themselves but for man"], ["judaism", "the pain of man and the pain of other living beings"], ["quran", "nor fowl that flieth with its wings, but is a folk like you"], ["buddhism", "embrace all living beings with kindness"], ["bible", "let them have dominion over the fish of the sea"], ["catholic", "as the souls of brute animals have no"], ["bible", "regardeth the life of his beast"], ["catholic", "Nevertheless we can love irrational creatures out of charity"]]],
-  [/\b(aliens?|extra-?terrestrials?|other planets|life on other)\b/i, ["only one world", "other worlds", "many worlds", "plurality of worlds", "innumerable worlds"], [], [["catholic", "The very order of things created by God shows the unity of the world"], ["judaism", "He continuously created worlds and destroyed them, until He created the current one"], ["hinduism", "innumerable worlds hang down like fruits"]]],
+  [/\b(aliens?|extra-?terrestrials?|other planets|life on other)\b/i, ["only one world", "other worlds", "many worlds", "plurality of worlds", "innumerable worlds"], [], [["catholic", "The very order of things created by God shows the unity of the world"], ["judaism", "He continuously created worlds and destroyed them, until He created the current one"], ["hinduism", "innumerable worlds hang down like fruits"]], "life on other planets"],
   [/\b(environment(?:al)?|climate|ecolog\w+|nature conservation)\b/i, ["dress it and to keep it", "replenish the earth", "dominion over the fish", "the land shall rest", "fruits of the earth", "destroy My world"], [], [["bible", "to dress it and to keep it"], ["judaism", "Make certain that you do not ruin and destroy My world"], ["bible", "let them have dominion over the fish of the sea"]]],
 ];
 // The fourth item is a short reading list: passages known to bear on the topic, found by their own words.
@@ -178,9 +178,10 @@ const BESIDE = { catholic: ["bible"], protestant: ["bible"], early: ["bible"], m
 function widen(question, ids, plan) {
   const out = { terms: [...plan.terms], refs: plan.refs, traditions: [...plan.traditions], modern: false,
     historical: /\b(real (?:person|people|man|woman|event|place)|really (?:exist|happen|live)\w*|actually (?:exist|happen|live)\w*|histor(?:y|ical|ically)|(?:did|was) .{2,40} (?:exist|happen|real)\b)/i.test(question) };
-  for (const [re, terms, where, list = []] of MODERN) if (re.test(question)) { out.modern = true; out.list = [...(out.list || []), ...list]; if (!where.length && !out.traditions.length) out.traditions = [...new Set(list.map(([id]) => id))]; out.terms = [...new Set([...terms, ...out.terms])]; out.traditions = [...new Set([...where, ...out.traditions])]; }
+  for (const [re, terms, where, list = [], name] of MODERN) if (re.test(question)) { out.modern = true; out.name = out.name || name; out.list = [...(out.list || []), ...list]; if (!where.length && !out.traditions.length) out.traditions = [...new Set(list.map(([id]) => id))]; out.terms = [...new Set([...terms, ...out.terms])]; out.traditions = [...new Set([...where, ...out.traditions])]; }
   const named = Object.keys(PEOPLE).filter((id) => ids.includes(id) && PEOPLE[id].test(question));
   if (named.length) out.traditions = [...new Set([...named, ...named.flatMap((n) => BESIDE[n] || []), ...(named.length > 1 ? out.traditions : [])])];
+  if (out.historical && out.traditions.includes("bible")) out.traditions = [...new Set([...out.traditions, "judaism"])];      // where Josephus is
   out.traditions = out.traditions.filter((t) => ids.includes(t)); return out;
 }
 
@@ -188,7 +189,8 @@ function gather(ids, question, plan) {
   const libs = ids.map(load).filter(Boolean);
   const refs = [question, ...(plan.refs || [])];
   if (/\brashi\b/i.test(question)) refs.splice(1, 0, ...(plan.refs || []).map((r) => `Rashi on ${r}`));
-  const direct = [...new Set([...shelved(plan.list || [], libs), ...lookup(refs, libs)])].slice(0, plan.modern ? MAX_PASSAGES : 6);
+  const historians = plan.historical ? search(libs.map((l) => ({ id: l.id, passages: l.passages.filter((p) => p.book.kind === "history") })), question, plan.terms, 2, plan) : [];
+  const direct = [...new Set([...shelved(plan.list || [], libs), ...historians, ...lookup(refs, libs)])].slice(0, plan.modern ? MAX_PASSAGES : 6);
   const room = MAX_PASSAGES - direct.length;
   if (!room) return direct;
   let found;
@@ -343,6 +345,20 @@ Do not list a fair paraphrase or summary, or a sentence that only says what the 
   } catch { return null; }
 }
 const without = (text, bad) => bad.reduce((t, x) => t.replace(x, ""), text).replace(/ {2,}/g, " ").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+// Sentences that say what the books do NOT say or cannot prove. They need no citation, and the second reader may not remove them.
+const CAVEAT = /\b(none of (?:these|the) (?:books|texts|passages|sources|stories)|no passage|(?:books?|texts?|passages?|sources?|stories|they) (?:here |alone |themselves )?(?:do|does|did|can|could|are|is)(?: not|n't|not)\b|(?:books?|texts?|passages?|sources?|they) never|cannot (?:settle|prove|show|say|tell))/i;
+// A paragraph that cites nothing at all is the AI talking from memory. Only a caveat, a heading or a lead-in to a list may stay.
+const cited = (text) => text.split("\n").map((line, i, all) => {
+  if (/\[\d+\]/.test(line) || !line.trim() || isTitle(line) || /^\s*\|/.test(line)) return line;
+  const next = all.slice(i + 1).find((x) => x.trim());
+  return sentences(line).filter((x) => CAVEAT.test(x) || (/:\s*\**\s*$/.test(x) && next)).join("").trim() || null;
+}).filter((x) => x !== null).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+// The two things a reader must always be told, whether or not the AI remembered to say them.
+function honest(text, plan) {
+  if (plan.name && !/\bnever\b|\bnone of\b|\bno (?:book|text|passage)|\b(?:do|does|did)(?: not|n't) (?:\w+ )?(?:name|mention|speak|use|refer|discuss|know|describe|contain|address)/i.test(text.split("\n").find((x) => x.trim()) || "")) text = `None of these books names ${plan.name}. These are the closest things they describe.\n\n${text}`;
+  if (plan.historical && !/\b(?:cannot|can't|can not|do not|does not|don't|doesn't)\b[^.]{0,60}\b(?:settle|prove|establish|confirm|histor)/i.test(text)) text += "\n\nThese books tell the story as their writers received it. On their own they cannot settle whether it happened as history.";
+  return text;
+}
 const claims = (text) => text.split("\n").flatMap(sentences).filter((x) => /\[\d+\]/.test(x)).length;
 
 // ─── The whole trip ─────────────────────────────────────────────────────────
@@ -394,11 +410,12 @@ ${shelf}`;
     } catch { /* keep the first answer, with the unsupported lines already removed */ }
   }
   // The second reader. If it leaves too little standing, the answer is written once more with its notes, then read again.
-  let text = result.text, notes = /\[\d+\]/.test(text) ? await secondReader(text, passages, Math.min(left(), 6000)) : null, checked = notes !== null;
+  let text = cited(result.text), notes = /\[\d+\]/.test(text) ? await secondReader(text, passages, Math.min(left(), 6000)) : null, checked = notes !== null;
+  notes = notes?.filter((x) => /\[\d+\]/.test(x) || !CAVEAT.test(x));
   if (notes?.length) {
     text = without(text, notes);
     if (claims(text) < 2 && left() > 5000) try {
-      const again = check(await groq([...messages, { role: "assistant", content: result.text }, { role: "user", content: `These sentences are not supported by the passages they cite: ${notes.slice(0, 6).join(" / ")} Rewrite the whole answer using only what the passages state, without mentioning this correction.` }], { ms: left() - 2500, max_tokens: 1200, temperature: 0 }), passages).text;
+      const again = cited(check(await groq([...messages, { role: "assistant", content: result.text }, { role: "user", content: `These sentences are not supported by the passages they cite: ${notes.slice(0, 6).join(" / ")} Rewrite the whole answer using only what the passages state, without mentioning this correction.` }], { ms: left() - 2500, max_tokens: 1200, temperature: 0 }), passages).text);
       const more = await secondReader(again, passages, Math.min(left(), 6000)), better = more ? without(again, more) : "";
       if (claims(better) > claims(text)) text = better;
     } catch { /* keep the shorter answer */ }
@@ -406,7 +423,7 @@ ${shelf}`;
   if (!/\[\d+\]/.test(text)) {
     return { ...finish(passages.slice(0, 3).map((_, i) => `[${i + 1}]`).join(""), passages), answer: "I found passages that touch on this, but not an answer I can back up word for word. Here is what I found, so you can read it yourself.", found: true, checked };
   }
-  return { ...finish(text, passages), found: true, checked };
+  return { ...finish(honest(text, plan), passages), found: true, checked };
 }
 
-module.exports = { answerQuestion, search, lookup, gather, check, finish, load, planSearch, widen, numbersIn, secondReader, without, mend, MODERN };
+module.exports = { answerQuestion, search, lookup, gather, check, finish, load, planSearch, widen, numbersIn, secondReader, without, mend, cited, honest, MODERN };
