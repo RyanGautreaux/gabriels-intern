@@ -252,6 +252,7 @@
     }
     .input-bar button.ready { color: var(--gold); background: var(--gold-dim); }
     .input-bar button:disabled { cursor: default; }
+    .tag a { color: inherit; }
     .input-footer {
       text-align: center; font-size: 11px;
       color: #4a4535; margin-top: 10px;
@@ -333,7 +334,7 @@
       <input type="text" id="input" placeholder="Ask about the sacred texts..." onkeydown="if(event.key==='Enter')send()" />
       <button id="send-btn" onclick="send()" disabled>SEEK</button>
     </div>
-    <p class="input-footer">Answers come only from a built-in library of public-domain translations. No passage, no citation.</p>
+    <p class="input-footer">Answers come only from a built-in library of public-domain and openly licensed translations. No passage, no citation.</p>
   </div>
 
 </div>
@@ -343,21 +344,26 @@
 const TRADITIONS = [
   { id:"all",        label:"All Traditions",          icon:"✦",  color:"#D4AF37" },
   { id:"bible",      label:"Bible",                   icon:"✝",  color:"#8B4513" },
+  { id:"judaism",    label:"Torah / Judaism",          icon:"✡",  color:"#1E3A5F" },
+  { id:"kabbalah",   label:"Kabbalah / Zohar",         icon:"🕎", color:"#3B4C9B" },
   { id:"catholic",   label:"Catholic Teaching",       icon:"☩",  color:"#A67C00" },
+  { id:"protestant", label:"Protestant",               icon:"✠",  color:"#5B6E7A" },
+  { id:"early",      label:"Early Christian",          icon:"☧",  color:"#7A4E2D" },
+  { id:"mormon",     label:"Latter-day Saints",        icon:"📯", color:"#B08D3C" },
   { id:"quran",      label:"Islam / Quran",            icon:"☪",  color:"#2E8B57" },
   { id:"hinduism",   label:"Hinduism",                icon:"🕉", color:"#FF6B35" },
   { id:"buddhism",   label:"Buddhism",                icon:"☸",  color:"#DAA520" },
   { id:"taoism",     label:"Taoism",                  icon:"☯",  color:"#4A7C59" },
   { id:"egyptian",   label:"Egyptian",                icon:"𓂀",  color:"#C5A55A" },
   { id:"gnostic",    label:"Gnostic",                 icon:"◉",  color:"#7B2D8E" },
-  { id:"kabbalah",   label:"Kabbalah / Judaism",       icon:"✡",  color:"#1E3A5F" },
   { id:"zoroastrian",label:"Zoroastrian",              icon:"🔥", color:"#B22222" },
-  { id:"norse",      label:"Norse / Icelandic",        icon:"ᚱ",  color:"#4682B4" },
+  { id:"norse",      label:"Norse / Finnish",          icon:"ᚱ",  color:"#4682B4" },
   { id:"greek",      label:"Greek / Roman",            icon:"⚡",  color:"#6A5ACD" },
   { id:"celtic",     label:"Celtic",                   icon:"☘",  color:"#228B22" },
   { id:"masonic",    label:"Freemasonry / Esoteric",   icon:"△",  color:"#708090" },
   { id:"alchemy",    label:"Alchemy / Hermeticism",    icon:"☿",  color:"#B8860B" },
   { id:"native",     label:"Native American",          icon:"🪶", color:"#8B6914" },
+  { id:"maya",       label:"Aztec / Maya",             icon:"🌽", color:"#2F7D5B" },
   { id:"african",    label:"African",                  icon:"◆",  color:"#8B0000" },
   { id:"pacific",    label:"Pacific / Oceanic",        icon:"🌊", color:"#006994" },
   { id:"shinto",     label:"Shinto",                   icon:"⛩",  color:"#DC143C" },
@@ -374,6 +380,8 @@ const SAMPLES = [
   { q:"What is the Tao Te Ching's teaching on wu wei, action through non-action?",  t:"taoism" },
   { q:"What do the Eddas reveal about the fate of the gods at Ragnarök?",             t:"norse" },
   { q:"What does the Zohar say about the Ein Sof and the emanation of the Sefirot?", t:"kabbalah" },
+  { q:"What do Rashi and the Midrash say about Noah being righteous in his generations?", t:"judaism" },
+  { q:"What stories about the childhood of Jesus were left out of the Bible?",         t:"early" },
   { q:"Compare the flood narratives in Genesis, Gilgamesh, and Hindu scripture.",     t:"all" },
   { q:"What do the Gnostic texts say about the Demiurge and the true God?",           t:"gnostic" },
   { q:"What does the Emerald Tablet teach about the principle of correspondence?",    t:"alchemy" },
@@ -467,6 +475,8 @@ function askSample(q, t) {
   send();
 }
 
+const siteName = (u) => /sefaria/.test(u) ? "Sefaria" : /wikisource/.test(u) ? "Wikisource" : /sacred-texts/.test(u) ? "sacred-texts.com" : "Project Gutenberg";
+
 // ─── RENDER MESSAGES ────────────────────────────────────────────────────────
 function render() {
   const chat = document.getElementById("chat");
@@ -495,7 +505,7 @@ function render() {
         ${m.sources.map(s => `<details class="source" id="src-${mi}-${s.n}">
           <summary><span class="num">[${s.n}]</span>${escapeHtml(s.title)}${s.section ? ", " + escapeHtml(s.section) : ""}${s.by ? ` (${escapeHtml(s.by)})` : ""}${s.label ? ` <span class="tag">${escapeHtml(s.label)}</span>` : ""}</summary>
           <blockquote>${escapeHtml(s.text)}</blockquote>
-          <a class="source-link" href="${escapeHtml(s.url)}" target="_blank" rel="noopener">Read the whole book at Project Gutenberg</a>
+          <a class="source-link" href="${escapeHtml(s.url)}" target="_blank" rel="noopener">Read the whole book at ${escapeHtml(siteName(s.url))}</a>${s.license ? ` <span class="tag">Translation shared under <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY</a>, footnotes left out</span>` : ""}
         </details>`).join("")}
       </div>`;
     }
